@@ -1,12 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Check, Copy, Link2, Link2Off, MessageCircle, Settings2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Settings2 } from "lucide-react";
 
 import { CheckboxGroupField } from "@/components/ui/field";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { requestJson } from "@/lib/http";
-import { runAction, toastError, toastSuccess, alertWarning } from "@/lib/swal";
+import { toastError } from "@/lib/swal";
 import type { TraineePerson } from "@/app/recruitment/_components/admin/trainee-daily-section";
 import {
   LEVEL_CHIP,
@@ -19,22 +19,23 @@ import type { EvalBoardData } from "./trainee-eval-board";
 /**
  * กล่อง “ลิงก์ประเมิน” — RC ส่งลิงก์แบบประเมินฝึกงานรายคนในคลิกเดียว (แทนชีต “เช็คสถานะ” ที่ติ๊กมือ)
  *
- * รายชื่อ = คนขั้นฝึกงานที่ผูกคำขอสรรหาแล้ว · สถานะวันนี้ (ส่งแล้ว/ยังไม่ส่ง) · ต่อคน: คัดลอก · LINE · ยกเลิก ·
- * เลือกหลายคน → ออกลิงก์ (มีแล้ว = อันเดิม) → “คัดลอกข้อความรวม” ไปวางกลุ่มไลน์ทีเดียว
+ * รายชื่อ = คนขั้นฝึกงานที่ผูกคำขอสรรหาแล้ว · สถานะวันนี้ (ส่งแล้ว/ยังไม่ส่ง) · ต่อคน: คัดลอก ·
+ * เลือกหลายคน → “คัดลอกข้อความรวม” ไปวางกลุ่มไลน์ทีเดียว
+ *
+ * (Bew 1 ธ.ค. 2569) ไม่มีปุ่มออก/ยกเลิกลิงก์ — เปิดกล่องแล้ว **ออกลิงก์ให้คนที่ยังไม่มีเอง**
+ * และลิงก์ปิดเองเมื่อพ้นขั้นฝึกงาน (เช็กทุกครั้งที่เปิด/ส่ง) · ปลายทาง DELETE ยังอยู่ไว้ให้ dev ใช้
  */
 export function TraineeEvalLinks({
   people,
   data,
   onClose,
   onLinks,
-  onRevoked,
   onEditForm,
 }: {
   people: TraineePerson[];
   data: EvalBoardData;
   onClose: () => void;
   onLinks: (links: EvalLinkView[]) => void;
-  onRevoked: (requisitionId: string) => void;
   onEditForm: () => void;
 }) {
   /* คนที่ไม่มีคำขอจริง (`code` ว่าง — `id` เป็นใบสมัคร) ออกลิงก์ไม่ได้ */
@@ -42,51 +43,29 @@ export function TraineeEvalLinks({
     const seen = new Set<string>();
     return people.filter((p) => p.code && !seen.has(p.id) && seen.add(p.id));
   }, [people]);
-  const [picked, setPicked] = useState<string[]>(() => rows.filter((p) => !data.links.has(p.id)).map((p) => p.id));
-  const [busy, setBusy] = useState(false);
+  const [picked, setPicked] = useState<string[]>(() => rows.map((p) => p.id));
+  const [issuing, setIssuing] = useState(() => rows.some((p) => !data.links.has(p.id)));
   const [copied, setCopied] = useState("");
+  const started = useRef(false);
 
   const url = (token: string) => `${window.location.origin}${evalPath(token)}`;
   const today = data.today;
 
-  async function issue() {
-    if (!picked.length) return;
-    setBusy(true);
-    const out = await runAction({
-      run: () =>
-        requestJson<{ links: EvalLinkView[]; skipped: string[] }>(
-          "/api/recruitment/trainee-evals/links",
-          { method: "POST", body: { requisitionIds: picked } },
-          "ออกลิงก์ไม่สำเร็จ",
-        ),
-      success: false,
-      failureTitle: "ออกลิงก์ไม่สำเร็จ",
-    });
-    setBusy(false);
-    if (out.status !== "done") return;
-    onLinks(out.data.links);
-    if (out.data.skipped.length) {
-      void alertWarning("บางคนไม่ได้อยู่ขั้นฝึกงานแล้ว", `ข้าม: ${out.data.skipped.join(", ")}`);
-    } else {
-      void toastSuccess(`ลิงก์พร้อม ${out.data.links.length} คน`);
-    }
-  }
-
-  async function revoke(p: TraineePerson, token: string) {
-    const out = await runAction({
-      confirm: {
-        title: `ยกเลิกลิงก์ของ ${p.name}?`,
-        text: "ลิงก์เดิมจะเปิดไม่ได้ทันที · คำตอบที่ส่งมาแล้วยังอยู่ · ออกลิงก์ใหม่ได้ภายหลัง",
-        confirmText: "ยกเลิกลิงก์",
-        tone: "danger",
-      },
-      run: () =>
-        requestJson(`/api/recruitment/trainee-evals/links/${encodeURIComponent(token)}`, { method: "DELETE" }, "ยกเลิกไม่สำเร็จ"),
-      success: "ยกเลิกลิงก์แล้ว",
-      failureTitle: "ยกเลิกไม่สำเร็จ",
-    });
-    if (out.status === "done") onRevoked(p.id);
-  }
+  /* ออกลิงก์ให้คนที่ยังไม่มีครั้งเดียวตอนเปิด (มีแล้ว = เซิร์ฟเวอร์คืนอันเดิม) · คนที่พ้นขั้นฝึกงานถูกข้ามเงียบ ๆ */
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const missing = rows.filter((p) => !data.links.has(p.id)).map((p) => p.id);
+    if (!missing.length) return;
+    requestJson<{ links: EvalLinkView[]; skipped: string[] }>(
+      "/api/recruitment/trainee-evals/links",
+      { method: "POST", body: { requisitionIds: missing } },
+      "ออกลิงก์ไม่สำเร็จ",
+    )
+      .then((out) => onLinks(out.links))
+      .catch((e: unknown) => toastError(e instanceof Error ? e.message : "ออกลิงก์ไม่สำเร็จ"))
+      .finally(() => setIssuing(false));
+  }, [rows, data.links, onLinks]);
 
   async function copy(text: string, key: string) {
     try {
@@ -126,19 +105,10 @@ export function TraineeEvalLinks({
             type="button"
             onClick={() => copy(bulk, "bulk")}
             disabled={!withLinks.length}
-            className="btn-sec flex items-center gap-1.5 px-3.5 py-2 text-13 disabled:opacity-50"
+            className="btn-pri flex items-center gap-1.5 px-4 py-2 text-13 disabled:opacity-50"
           >
             {copied === "bulk" ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
             คัดลอกข้อความรวม ({withLinks.length})
-          </button>
-          <button
-            type="button"
-            onClick={issue}
-            disabled={busy || !picked.length}
-            className="btn-pri flex items-center gap-1.5 px-4 py-2 text-13 disabled:opacity-50"
-          >
-            <Link2 size={14} aria-hidden />
-            ออกลิงก์ ({picked.length})
           </button>
         </>
       }
@@ -181,7 +151,7 @@ export function TraineeEvalLinks({
                       state ? LEVEL_CHIP[state] : "bg-base-200 text-mut"
                     }`}
                   >
-                    {state === "missing" ? "วันนี้ยังไม่ส่ง" : state ? `ส่งแล้ว · ${LEVEL_LABEL[state]}` : "ยังไม่มีลิงก์"}
+                    {state === "missing" ? "วันนี้ยังไม่ส่ง" : state ? `ส่งแล้ว · ${LEVEL_LABEL[state]}` : issuing ? "กำลังออกลิงก์…" : "ออกลิงก์ไม่ได้"}
                   </span>
                   {link ? (
                     <span className="flex items-center gap-1">
@@ -193,25 +163,6 @@ export function TraineeEvalLinks({
                       >
                         {copied === p.id ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
                         คัดลอก
-                      </button>
-                      <a
-                        href={`https://line.me/R/share?text=${encodeURIComponent(message(p, link.token))}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={`ส่งลิงก์ของ ${p.name} ทาง LINE`}
-                        className="btn-sec flex items-center gap-1 px-2 py-1 text-12 font-medium text-chat-ink"
-                      >
-                        <MessageCircle size={13} aria-hidden />
-                        LINE
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => revoke(p, link.token)}
-                        aria-label={`ยกเลิกลิงก์ของ ${p.name}`}
-                        title="ยกเลิกลิงก์"
-                        className="btn-ghost flex items-center px-1.5 py-1 text-mut hover:text-alert"
-                      >
-                        <Link2Off size={13} aria-hidden />
                       </button>
                     </span>
                   ) : null}

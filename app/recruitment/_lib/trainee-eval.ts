@@ -322,6 +322,17 @@ export function answerText(q: EvalSnapshotQuestion, v: string | string[] | undef
     .join(" · ");
 }
 
+/**
+ * ระดับของคำตอบข้อเดียว — ลิ้นชักใช้ไฮไลต์ข้อที่เป็นปัญหา
+ * ระดับสูงสุดของตัวเลือกที่ตอบ · กติกาที่สำเนาไม่ได้เก็บ (ข้อความ · นับหลายข้อ · แย่ลงจากเมื่อวาน)
+ * อ่านจาก `flags` ของวันนั้นที่ขึ้นต้นด้วยชื่อคำถาม → อย่างน้อยเฝ้าดู
+ */
+export function answerLevel(q: EvalSnapshotQuestion, v: string | string[] | undefined, flags: string[]): EvalLevel {
+  let level = pickedOptions(q, v).reduce<EvalLevel>((l, o) => maxLevel(l, o.level), "ok");
+  if (level === "ok" && flags.some((f) => f.startsWith(`${q.label}: `))) level = "watch";
+  return level;
+}
+
 export function snapshotOf(questions: EvalQuestion[]): EvalSnapshotQuestion[] {
   return visibleQuestions(questions).map((q) => ({
     key: q.key,

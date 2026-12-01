@@ -42,6 +42,8 @@ export type TraineePerson = {
   contactOwner: string;
   /** ชื่อเล่นจากใบสมัคร — “ชื่อ (ชื่อเล่น)” · ว่าง = ใช้ของที่เซิร์ฟเวอร์หาให้จากทะเบียน */
   nickname?: string;
+  /** เบอร์โทรจากใบสมัคร — ลิ้นชักแบบประเมินโชว์ตัวใหญ่ (Bew 1 ธ.ค. 2569) */
+  phone?: string;
 };
 
 /**
@@ -68,6 +70,7 @@ const placeholder = (p: TraineePerson, own?: TraineeBoardDriver): TraineeBoardDr
   priorTotals: own?.priorTotals ?? { work: 0, handover: 0, leave: 0 },
   contactOwner: p.contactOwner,
   nickname: p.nickname ?? "",
+  phone: p.phone ?? "",
 });
 
 /**
@@ -129,6 +132,7 @@ export function TraineeDailySection({
           plant: found.plant || p.plant,
           contactOwner: p.contactOwner,
           nickname: p.nickname || found.nickname,
+          phone: p.phone ?? "",
         }];
       }
       return [placeholder(p, p.drivercode ? undefined : byCode.get(requisitionDailyKey(p.id)))];
@@ -247,14 +251,6 @@ export function TraineeDailySection({
             setEvalData((prev) =>
               prev ? { ...prev, links: new Map([...prev.links, ...links.map((l) => [l.requisitionId, l] as const)]) } : prev,
             )
-          }
-          onRevoked={(id) =>
-            setEvalData((prev) => {
-              if (!prev) return prev;
-              const links = new Map(prev.links);
-              links.delete(id);
-              return { ...prev, links };
-            })
           }
         />
       ) : null}

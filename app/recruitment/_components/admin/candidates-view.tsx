@@ -1144,6 +1144,7 @@ export function CandidatesView({
       plant: rq?.plant ?? "",
       contactOwner: a.contactOwner,
       nickname: a.nickname,
+      phone: a.phone,
     };
   };
   const dailyPool = showDaily ? rows.filter((a) => a.status === "training").map(toPerson) : [];

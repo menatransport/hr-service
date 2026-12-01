@@ -92,6 +92,8 @@ export interface TraineeBoardDriver {
   contactOwner?: string;
   /** ชื่อเล่นจากใบสมัคร — เซิร์ฟเวอร์เติมให้คนที่อยู่ในทะเบียน · หน้าผู้สมัครทับด้วยของใบที่แสดงอยู่ */
   nickname?: string;
+  /** เบอร์โทรจากใบสมัคร — เซิร์ฟเวอร์ไม่ส่งมา หน้าจอเติมจาก `TraineePerson` (ลิ้นชักแบบประเมิน) */
+  phone?: string;
 }
 
 export type PriorTotals = { work: number; handover: number; leave: number };

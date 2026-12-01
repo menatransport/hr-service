@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, RotateCcw } from "lucide-react";
+import { Check, Copy, Phone, RotateCcw } from "lucide-react";
 
 import { TextareaField } from "@/components/ui/field";
 import { ModalShell } from "@/components/ui/modal-shell";
@@ -15,13 +15,19 @@ import {
   LEVEL_DOT,
   LEVEL_LABEL,
   addDaysISO,
+  answerLevel,
   answerText,
   dayMark,
   evalPath,
   personFlag,
+  type EvalLevel,
   type EvalRecord,
 } from "@/app/recruitment/_lib/trainee-eval";
 import { evalReqOf, type EvalBoardData } from "./trainee-eval-board";
+
+/** ไฮไลต์คำตอบที่เป็นปัญหา (Bew 1 ธ.ค. 2569) — พื้นแถวจาง + ตัวหนังสือสีระดับ + ชิป */
+const ROW_TINT: Record<EvalLevel, string> = { ok: "", watch: "bg-sla/8", contact: "bg-alert/8" };
+const ANSWER_TEXT: Record<EvalLevel, string> = { ok: "text-ink", watch: "text-sla", contact: "text-alert" };
 
 /**
  * ลิ้นชักรายคนของแบบประเมินฝึกงาน — เหตุผลธง · แนวโน้ม 14 วัน · คำตอบของวันที่เลือก · [ติดตามแล้ว] + บันทึก
@@ -48,6 +54,7 @@ export function TraineeEvalDrawer({
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [phoneCopied, setPhoneCopied] = useState(false);
 
   const record = days.get(picked);
   const flag = personFlag(list, trainingDays, data.today);
@@ -86,9 +93,24 @@ export function TraineeEvalDrawer({
     }
   }
 
+  const phone = driver.phone?.trim() ?? "";
+  const place = [driver.customer, driver.plant].filter(Boolean).join(" · ");
+
+  /* เบอร์ = คัดลอกอย่างเดียว (แบบเดียวกับตารางผู้สมัคร) — บนเดสก์ท็อป `tel:` ไม่ได้โทรอะไร */
+  async function copyPhone() {
+    try {
+      await navigator.clipboard.writeText(phone.replace(/[^\d+]/g, ""));
+      setPhoneCopied(true);
+      void toastSuccess("คัดลอกเบอร์แล้ว");
+      setTimeout(() => setPhoneCopied(false), 1600);
+    } catch {
+      toastError("คัดลอกไม่สำเร็จ");
+    }
+  }
+
   return (
     <ModalShell
-      title={driver.name || driver.drivercode}
+      title={`${driver.name || driver.drivercode}${driver.nickname ? ` (${driver.nickname})` : ""}`}
       subtitle={
         <span className="text-12 text-mut">
           แบบประเมินฝึกงาน{driver.drivercode ? ` · ${driver.drivercode}` : ""}
@@ -106,7 +128,7 @@ export function TraineeEvalDrawer({
               คัดลอกลิงก์
             </button>
           ) : (
-            <span className="mr-auto text-12 text-mut">ยังไม่มีลิงก์ — ออกได้ที่ปุ่ม “ลิงก์ประเมิน”</span>
+            <span className="mr-auto text-12 text-mut">ยังไม่มีลิงก์ — เปิด “ลิงก์ประเมิน” ระบบออกให้เอง</span>
           )}
           <button type="button" onClick={onClose} className="btn-sec px-4 py-2 text-13">
             ปิด
@@ -114,6 +136,31 @@ export function TraineeEvalDrawer({
         </>
       }
     >
+      <section aria-label="ข้อมูลติดต่อ" className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 rounded-field border border-line px-4 py-3">
+        <dl className="flex flex-col gap-0.5 text-13">
+          <dt className="text-12 text-mut">ลูกค้า · แพล้นท์</dt>
+          <dd className="font-medium text-ink">{place || "–"}</dd>
+        </dl>
+        {phone ? (
+          <button
+            type="button"
+            onClick={copyPhone}
+            title="คัดลอกเบอร์"
+            aria-label={`คัดลอกเบอร์ ${phone}`}
+            className="flex items-center gap-2.5 rounded-field px-2 py-1 text-ink transition-colors hover:bg-base-200"
+          >
+            {phoneCopied ? (
+              <Check size={20} className="text-success" aria-hidden />
+            ) : (
+              <Phone size={20} className="text-primary" aria-hidden />
+            )}
+            <span className="select-all text-2xl leading-none font-semibold tracking-wide tabular-nums">{phone}</span>
+          </button>
+        ) : (
+          <span className="text-13 text-mut">ไม่มีเบอร์โทร</span>
+        )}
+      </section>
+
       {flag ? (
         <section className={`rounded-field px-3 py-2.5 text-13 ${LEVEL_CHIP[flag.level]}`}>
           <p className="font-semibold">
@@ -168,10 +215,25 @@ export function TraineeEvalDrawer({
             {record.snapshot.map((q) => {
               const text = answerText(q, record.answers[q.key]);
               if (!text && q.kind === "text") return null;
+              const level = answerLevel(q, record.answers[q.key], record.flags);
               return (
-                <div key={q.key} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-3 py-2 text-13">
+                <div
+                  key={q.key}
+                  className={`grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-3 py-2 text-13 ${ROW_TINT[level]}`}
+                >
                   <dt className="text-mut">{q.label}</dt>
-                  <dd className="text-ink">{text || "–"}</dd>
+                  <dd className={level === "ok" ? "text-ink" : "flex items-start justify-between gap-2"}>
+                    {level === "ok" ? (
+                      text || "–"
+                    ) : (
+                      <>
+                        <span className={`font-medium ${ANSWER_TEXT[level]}`}>{text || "–"}</span>
+                        <span className={`flex-none rounded-full px-2 text-11 leading-5 font-medium ${LEVEL_CHIP[level]}`}>
+                          {LEVEL_LABEL[level]}
+                        </span>
+                      </>
+                    )}
+                  </dd>
                 </div>
               );
             })}
