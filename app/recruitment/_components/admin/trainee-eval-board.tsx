@@ -1,0 +1,176 @@
+"use client";
+
+import { AlertTriangle } from "lucide-react";
+
+import type { TraineeBoardDriver } from "@/app/recruitment/_lib/drivers/trainee-board";
+import { isoOf, type TraineeRow } from "@/app/recruitment/_lib/drivers/trainees";
+import {
+  LEVEL_CHIP,
+  LEVEL_DOT,
+  LEVEL_LABEL,
+  addDaysISO,
+  dayMark,
+  personFlag,
+  type DayMark,
+  type EvalLinkView,
+  type EvalMonth,
+  type EvalRecord,
+} from "@/app/recruitment/_lib/trainee-eval";
+
+/**
+ * ชิ้นของแบบประเมินฝึกงานที่ฝังในตารางสถานะฝึกงาน (`trainee-matrix.tsx`) — แยกไฟล์ไว้ให้ตาราง
+ * ไม่ต้องรู้กติกาของแบบประเมิน: คอลัมน์ “ประเมิน” (จุด 7 วัน + ชิปวันนี้) · แถบ Alert · จุดมุมช่องวัน
+ *
+ * คำตอบผูกกับคำขอสรรหา (`requisitionId`) ไม่ใช่รหัส พจส. — ดูเหตุผลที่หัว `trainee-eval-store.ts`
+ */
+
+export interface EvalBoardData {
+  today: string;
+  /** requisitionId → วันที่ → คำตอบ */
+  byReq: Map<string, Map<string, EvalRecord>>;
+  /** requisitionId → ลิงก์ที่ใช้ได้ */
+  links: Map<string, EvalLinkView>;
+  formVersion: number;
+}
+
+export function toEvalBoard(month: EvalMonth, today: string): EvalBoardData {
+  const byReq = new Map<string, Map<string, EvalRecord>>();
+  for (const e of month.evals) {
+    const days = byReq.get(e.requisitionId) ?? new Map<string, EvalRecord>();
+    days.set(e.date, e);
+    byReq.set(e.requisitionId, days);
+  }
+  return { today, byReq, links: new Map(month.links.map((l) => [l.requisitionId, l])), formVersion: month.formVersion };
+}
+
+/** ใส่/แทนคำตอบหนึ่งใบ (หลังกด “ติดตามแล้ว”) — คืนก้อนใหม่ให้ React เห็นว่าเปลี่ยน */
+export function withEval(data: EvalBoardData, record: EvalRecord): EvalBoardData {
+  const byReq = new Map(data.byReq);
+  const days = new Map(byReq.get(record.requisitionId) ?? []);
+  days.set(record.date, record);
+  byReq.set(record.requisitionId, days);
+  return { ...data, byReq };
+}
+
+/** แถวนี้ผูกคำขอสรรหาจริงไหม — ไม่ผูก = ออกลิงก์/มีคำตอบไม่ได้ */
+export const evalReqOf = (d: Pick<TraineeBoardDriver, "requisitionId" | "requisitionCode">) =>
+  d.requisitionCode ? d.requisitionId : "";
+
+/** วันที่สถานะเป็น `ฝ` ของแถว (กรอกเองชนะ ATMS) ในเดือนที่เปิด */
+export function trainingDaysOf(row: TraineeRow, year: number, month: number): Set<string> {
+  const out = new Set<string>();
+  for (const [day, cell] of row.byDay) if ((cell.manual || cell.atms) === "ฝ") out.add(isoOf(year, month, day));
+  return out;
+}
+
+export function markOf(
+  data: EvalBoardData,
+  driver: TraineeBoardDriver,
+  iso: string,
+  isTrainingDay: boolean,
+): DayMark | null {
+  const req = evalReqOf(driver);
+  if (!req) return null;
+  /* มีลิงก์แล้วเท่านั้นถึงนับ “ยังไม่ส่ง” — คนที่ยังไม่ได้รับลิงก์ไม่ควรขึ้นว่าขาดส่ง */
+  const record = data.byReq.get(req)?.get(iso);
+  return dayMark(record, isTrainingDay && data.links.has(req), iso, data.today);
+}
+
+/** คอลัมน์ “ประเมิน” — จุด 7 วันล่าสุด (ถึง `refDate`) + ชิปของวันนี้ · กด = ลิ้นชักรายคน */
+export function EvalColumnCell({
+  data,
+  driver,
+  trainingDays,
+  refDate,
+  onOpen,
+}: {
+  data: EvalBoardData;
+  driver: TraineeBoardDriver;
+  trainingDays: Set<string>;
+  refDate: string;
+  onOpen: (driver: TraineeBoardDriver) => void;
+}) {
+  const req = evalReqOf(driver);
+  if (!req) return <span className="text-12-5 text-mut/50">–</span>;
+
+  const link = data.links.has(req);
+  const days = data.byReq.get(req);
+  if (!link && !days?.size) {
+    return <span className="text-11-5 whitespace-nowrap text-mut/70">ยังไม่ส่งลิงก์</span>;
+  }
+
+  const week = Array.from({ length: 7 }, (_, i) => addDaysISO(refDate, i - 6));
+  const today = markOf(data, driver, refDate, trainingDays.has(refDate));
+  const flag = personFlag([...(days?.values() ?? [])], trainingDays, data.today);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(driver)}
+      title={flag ? `${LEVEL_LABEL[flag.level]} — ${flag.reasons.join(" · ")}` : "ดูผลประเมิน"}
+      className="-mx-1 flex cursor-pointer flex-col items-start gap-1 rounded-selector px-1 py-1 text-left transition-colors hover:bg-primary/8 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+    >
+      <span className="flex items-center gap-0.75" aria-hidden>
+        {week.map((iso) => {
+          const mark = markOf(data, driver, iso, trainingDays.has(iso));
+          return <span key={iso} className={`size-1.75 rounded-full ${mark ? LEVEL_DOT[mark] : "bg-base-300"}`} />;
+        })}
+      </span>
+      <span
+        className={`rounded-full px-1.5 text-10-5 leading-4 font-medium whitespace-nowrap ${
+          today ? LEVEL_CHIP[today] : "bg-base-200 text-mut"
+        }`}
+      >
+        {today === "missing" ? "ยังไม่ส่ง" : today ? LEVEL_LABEL[today] : "–"}
+      </span>
+    </button>
+  );
+}
+
+/** แถบ Alert — ขึ้นเมื่อมีธงที่ยังไม่ติดตาม · ชิปชื่อ + เหตุผลสั้น · กด = ลิ้นชัก */
+export function EvalAlertStrip({
+  data,
+  rows,
+  year,
+  month,
+  onOpen,
+}: {
+  data: EvalBoardData;
+  rows: TraineeRow[];
+  year: number;
+  month: number;
+  onOpen: (driver: TraineeBoardDriver) => void;
+}) {
+  const flagged = rows.flatMap((row) => {
+    const req = evalReqOf(row.driver);
+    if (!req || row.driver.exitedOn) return [];
+    const days = data.byReq.get(req);
+    if (!data.links.has(req) && !days?.size) return [];
+    const flag = personFlag([...(days?.values() ?? [])], trainingDaysOf(row, year, month), data.today);
+    return flag ? [{ driver: row.driver, flag }] : [];
+  });
+  if (!flagged.length) return null;
+  flagged.sort((a, b) => (a.flag.level === b.flag.level ? 0 : a.flag.level === "contact" ? -1 : 1));
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 border-t border-line bg-alert-soft/60 px-(--sheet-px) py-2">
+      <span className="mr-1 flex items-center gap-1.5 text-12-5 font-semibold text-alert">
+        <AlertTriangle size={14} strokeWidth={2} aria-hidden />
+        ผลประเมิน {flagged.length} คน
+      </span>
+      {flagged.map(({ driver, flag }) => (
+        <button
+          key={driver.requisitionId}
+          type="button"
+          onClick={() => onOpen(driver)}
+          title={flag.reasons.join(" · ")}
+          className="flex max-w-72 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-base-100 py-0.5 pr-2.5 pl-1.5 text-12 transition-colors hover:border-primary/40"
+        >
+          <span aria-hidden className={`size-2 flex-none rounded-full ${LEVEL_DOT[flag.level]}`} />
+          <span className="font-medium whitespace-nowrap">{driver.name || driver.drivercode}</span>
+          <span className="truncate text-mut">{flag.reasons[0]}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

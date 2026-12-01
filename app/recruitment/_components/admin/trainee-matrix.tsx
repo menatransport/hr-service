@@ -16,6 +16,14 @@ import {
 import { Nickname } from "@/app/recruitment/_components/admin/nickname";
 import { TraineeCell } from "@/app/recruitment/_components/admin/trainee-cell";
 import { TraineeVehicleModal } from "@/app/recruitment/_components/admin/trainee-vehicle-modal";
+import {
+  EvalAlertStrip,
+  EvalColumnCell,
+  markOf,
+  trainingDaysOf,
+  evalReqOf,
+  type EvalBoardData,
+} from "@/app/recruitment/_components/admin/trainee-eval-board";
 import { Avatar } from "@/components/ui/avatar";
 import { SearchField, type SelectOption } from "@/components/ui/field";
 import { XlsxExportButton } from "@/components/ui/xlsx-export-button";
@@ -53,6 +61,7 @@ import {
   type ManualEdits,
   type TraineeRow,
 } from "@/app/recruitment/_lib/drivers/trainees";
+import { LEVEL_LABEL, dayMark } from "@/app/recruitment/_lib/trainee-eval";
 
 /**
  * คอลัมน์ยอดรวมต่อคน — ปักต่อจากทะเบียน/เบอร์รถ ไม่ใช่ท้ายตาราง (Bew 9 พ.ย. 2569:
@@ -96,8 +105,14 @@ export function TraineeMatrix({
   filters,
   toolbarSlot,
   onDaySaved,
+  evals,
 }: {
   board: TraineeBoard;
+  /**
+   * แบบประเมินฝึกงาน (1 ธ.ค. 2569) — ส่งมา = คอลัมน์ “ประเมิน” ปักหลังทะเบียนรถ · จุดเล็กมุมช่องวัน ·
+   * แถบ Alert เหนือตาราง · `onOpen` = เปิดลิ้นชักรายคน · ไม่ส่ง = ตารางเดิม (หน้าอื่นที่ฝังตารางนี้)
+   */
+  evals?: { data: EvalBoardData; onOpen: (driver: TraineeBoardDriver) => void } | null;
   /** บันทึกช่องสำเร็จ — `requisitionId` ของแถว (ไม่ผูกคำขอ = id ใบสมัคร/ว่าง) · `prev` = รหัสที่กรอกเองก่อนหน้า */
   onDaySaved?: (requisitionId: string, iso: string, code: string, prev: string) => void;
   /**
@@ -144,6 +159,11 @@ export function TraineeMatrix({
       return { day, weekday: new Date(year, monthNo - 1, day).getDay() };
     });
   }, [year, monthNo]);
+
+  /* วันปลายของจุด 7 วันในคอลัมน์ประเมิน — วันนี้ ถ้าเปิดเดือนอื่นใช้วันสุดท้ายของเดือนนั้น */
+  const evalRef = board.todayISO.startsWith(board.month)
+    ? board.todayISO
+    : isoOf(year, monthNo, new Date(year, monthNo, 0).getDate());
 
   const filter = useMemo(
     () => ({ sites: site === "all" ? [] : [site], query: deferred }),
@@ -275,7 +295,15 @@ export function TraineeMatrix({
           name={`สถานะฝึกงาน-${THAI_MONTHS_SHORT[monthNo - 1]}${year + 543}`}
           count={rows.length}
           build={() =>
-            traineeXlsx(rows, days, { year, monthNo, site, query: deferred.trim(), total: board.drivers.length, totalsRange })
+            traineeXlsx(rows, days, {
+              year,
+              monthNo,
+              site,
+              query: deferred.trim(),
+              total: board.drivers.length,
+              totalsRange,
+              evals: evals?.data ?? null,
+            })
           }
           className="h-9 px-3.5 text-12-5"
         />
@@ -333,6 +361,10 @@ export function TraineeMatrix({
         </p>
       ) : null}
 
+      {evals ? (
+        <EvalAlertStrip data={evals.data} rows={activeRows} year={year} month={monthNo} onOpen={evals.onOpen} />
+      ) : null}
+
       {rows.length === 0 ? (
         <SummaryBody pad>
           <Empty query={query.trim()} />
@@ -359,9 +391,15 @@ export function TraineeMatrix({
                     ทะเบียน / เบอร์รถ
                   </th>
                   {/* ลูกค้า / แพล้นท์ — ปักซ้ายต่อจากทะเบียน (Bew 10 พ.ย. 2569) · เส้นแบ่งกลุ่มปักซ้ายอยู่ท้ายคอลัมน์นี้ */}
-                  <th rowSpan={2} className="sticky left-84 z-30 w-32 min-w-32 bg-head px-2 py-2 text-left align-bottom text-11-5 font-medium text-mut after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-line">
+                  <th rowSpan={2} className={`sticky left-84 z-30 w-32 min-w-32 bg-head px-2 py-2 text-left align-bottom text-11-5 font-medium text-mut ${evals ? "border-r border-line" : "after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-line"}`}>
                     ลูกค้า / แพล้นท์
                   </th>
+                  {/* ประเมิน — ปักต่อจากลูกค้า/แพล้นท์ (Bew 1 ธ.ค. 2569) · เส้นแบ่งกลุ่มปักซ้ายย้ายมาท้ายคอลัมน์นี้ */}
+                  {evals ? (
+                    <th rowSpan={2} className="sticky left-116 z-30 w-24 min-w-24 bg-head px-2 py-2 text-left align-bottom text-11-5 font-medium whitespace-nowrap text-mut after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-line">
+                      ประเมิน
+                    </th>
+                  ) : null}
 
                   {/* หัวกลุ่มยอดรวม — บอกช่วงเดือนที่นับครั้งเดียว ไม่ต้องซ้ำทุกคอลัมน์ */}
                   <th
@@ -438,6 +476,8 @@ export function TraineeMatrix({
                     maxEntryISO={board.manualFailed ? "" : board.todayISO}
                     onSaved={applySaved}
                     onEditVehicle={setEditingVehicle}
+                    evals={evals}
+                    evalRef={evalRef}
                   />
                 ))}
               </tbody>
@@ -448,7 +488,7 @@ export function TraineeMatrix({
                     {/* ป้ายกลุ่มปักซ้ายเหมือนคอลัมน์ชื่อ — เลื่อนไปวันที่ 28 ก็ยังกดได้ */}
                     <th
                       scope="rowgroup"
-                      colSpan={3}
+                      colSpan={evals ? 4 : 3}
                       className="sticky left-0 z-20 bg-alert-soft p-0 text-left after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-line"
                     >
                       <button
@@ -482,6 +522,8 @@ export function TraineeMatrix({
                           maxEntryISO={board.manualFailed ? "" : board.todayISO}
                           onSaved={applySaved}
                           onEditVehicle={setEditingVehicle}
+                          evals={evals}
+                          evalRef={evalRef}
                         />
                       ))
                     : null}
@@ -529,8 +571,12 @@ const MatrixRow = memo(function MatrixRow({
   maxEntryISO,
   onSaved,
   onEditVehicle,
+  evals,
+  evalRef,
 }: {
   row: TraineeRow;
+  evals?: { data: EvalBoardData; onOpen: (driver: TraineeBoardDriver) => void } | null;
+  evalRef: string;
   days: { day: number; weekday: number }[];
   year: number;
   month: number;
@@ -541,6 +587,7 @@ const MatrixRow = memo(function MatrixRow({
 }) {
   const { driver } = row;
   const dailyKey = dailyKeyOf(driver);
+  const trainingDays = evals ? trainingDaysOf(row, year, month) : null;
   /* ยังไม่มีรหัส พจส. = ยังไม่มีสถานะรายวันให้ดู/กรอก — ลิงก์ไปหน้าเส้นทางของคำขอแทน */
   const href = driver.drivercode
     ? `/recruitment/admin/drivers/${encodeURIComponent(driver.drivercode)}`
@@ -643,15 +690,32 @@ const MatrixRow = memo(function MatrixRow({
         />
       </td>
 
+
       {/* ลูกค้า / แพล้นท์ — สองบรรทัดแบบเดียวกับทะเบียนรถ (Bew 10 พ.ย. 2569) · อ่านอย่างเดียว
           แก้ที่การ์ดคำขอสรรหาในหน้าผู้สมัคร · ไม่มีคำขอ = ขีด */}
       <td
-        className={`sticky left-84 z-20 w-32 min-w-32 px-2 py-1.5 after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-line ${
+        className={`sticky left-84 z-20 w-32 min-w-32 px-2 py-1.5 ${evals ? "border-r border-line/70" : "after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-line"} ${
           driver.exitedOn ? "bg-alert-soft" : "bg-base-100 group-hover:bg-base-200"
         }`}
       >
         <CustomerPlantCell customer={driver.customer} plant={driver.plant} />
       </td>
+
+      {evals && trainingDays ? (
+        <td
+          className={`sticky left-116 z-20 w-24 min-w-24 px-2 py-1 after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-line ${
+            driver.exitedOn ? "bg-alert-soft" : "bg-base-100 group-hover:bg-base-200"
+          }`}
+        >
+          <EvalColumnCell
+            data={evals.data}
+            driver={driver}
+            trainingDays={trainingDays}
+            refDate={evalRef}
+            onOpen={evals.onOpen}
+          />
+        </td>
+      ) : null}
 
       {/* ยอดรวมต่อคน — ต่อจากทะเบียน ก่อนช่องวัน · 0 = ขีดจาง ให้ตาจับเฉพาะตัวเลขที่มีจริง */}
       {SUM_TONES.map((tone, i) => {
@@ -691,6 +755,7 @@ const MatrixRow = memo(function MatrixRow({
             isStart={iso === driver.startDateISO}
             editable={Boolean(maxEntryISO && dailyKey) && iso <= maxEntryISO}
             onSaved={onSaved}
+            evalMark={evals && trainingDays ? markOf(evals.data, driver, iso, trainingDays.has(iso)) : null}
           />
         );
       })}
@@ -900,7 +965,16 @@ const XLSX_TONE: Record<CellTone, XlsxTone> = { work: "ok", handover: "mut", lea
 function traineeXlsx(
   rows: TraineeRow[],
   days: { day: number; weekday: number }[],
-  ctx: { year: number; monthNo: number; site: SiteFilter; query: string; total: number; totalsRange: string },
+  ctx: {
+    year: number;
+    monthNo: number;
+    site: SiteFilter;
+    query: string;
+    total: number;
+    totalsRange: string;
+    /** แบบประเมินฝึกงาน — ส่งมา = เพิ่มคอลัมน์ “ประเมิน” (ส่งแล้วกี่วัน · ล่าสุด · เหตุผล) */
+    evals: EvalBoardData | null;
+  },
 ): XlsxExport<TraineeRow> {
   const monthLabel = `${THAI_MONTHS_FULL[ctx.monthNo - 1]} ${ctx.year + 543}`;
   const codeOf = (row: TraineeRow, day: number) => {
@@ -942,6 +1016,7 @@ function traineeXlsx(
       value: (r) => (r.driver.exitedOn ? `พ้นสภาพ ${formatThaiDate(r.driver.exitedOn)}` : "ฝึกงาน"),
       tone: (r) => (r.driver.exitedOn ? "alert" : "ok"),
     },
+    ...(ctx.evals ? evalXlsxColumns(ctx.evals, ctx.year, ctx.monthNo) : []),
     {
       header: "หมายเหตุ",
       width: 40,
@@ -967,6 +1042,43 @@ function traineeXlsx(
     columns,
     rows: [...rows.filter((r) => !r.driver.exitedOn), ...rows.filter((r) => r.driver.exitedOn)],
   };
+}
+
+/** คอลัมน์ผลประเมินใน Excel — ส่งแล้ว/วันฝึก ของเดือนนี้ · ระดับล่าสุด (ติดตามแล้ว = ปกติ) · เหตุผล */
+function evalXlsxColumns(data: EvalBoardData, year: number, monthNo: number): XlsxColumn<TraineeRow>[] {
+  const prefix = `${year}-${String(monthNo).padStart(2, "0")}-`;
+  const latest = (r: TraineeRow) =>
+    [...(data.byReq.get(evalReqOf(r.driver))?.values() ?? [])]
+      .filter((e) => e.date.startsWith(prefix))
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+  return [
+    {
+      header: "ส่งประเมิน\n(วัน/วันฝึก)",
+      width: 12,
+      value: (r) => {
+        const req = evalReqOf(r.driver);
+        if (!req) return "";
+        const sent = [...(data.byReq.get(req)?.keys() ?? [])].filter((d) => d.startsWith(prefix)).length;
+        return `${sent}/${trainingDaysOf(r, year, monthNo).size}`;
+      },
+    },
+    {
+      header: "ประเมินล่าสุด",
+      width: 14,
+      kind: "status",
+      value: (r) => {
+        const e = latest(r);
+        const mark = dayMark(e, false, e?.date ?? "", data.today);
+        return e && mark && mark !== "missing" ? `${e.date.slice(8)} · ${LEVEL_LABEL[mark]}` : "";
+      },
+      tone: (r) => {
+        const e = latest(r);
+        if (!e) return null;
+        return e.ack || e.level === "ok" ? "ok" : e.level === "watch" ? "warn" : "alert";
+      },
+    },
+    { header: "เหตุผลประเมิน", width: 36, value: (r) => latest(r)?.flags.join(" · ") ?? "" },
+  ];
 }
 
 type SiteFilter = DriverSiteKey | "all" | "other";

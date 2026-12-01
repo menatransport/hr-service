@@ -94,6 +94,7 @@ export function TraineeReportDialog({ onClose }: { onClose: () => void }) {
           <SummaryChip label="Issue" value={summary?.issues} tone={summary?.issues ? "alert" : "ok"} />
           <SummaryChip label="เริ่มงานใหม่" value={summary?.starters} tone="info" />
           <SummaryChip label="รอรับรถ" value={summary?.waiting} tone="primary" />
+          {summary?.evalFlags ? <SummaryChip label="ผลประเมิน" value={summary.evalFlags} tone="alert" /> : null}
         </ul>
       </div>
 

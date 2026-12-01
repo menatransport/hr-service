@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BellRing, Loader2 } from "lucide-react";
+import { BellRing, ClipboardCheck, Loader2 } from "lucide-react";
 
 import { DataError } from "@/components/ui/data-error";
 import type { SelectOption } from "@/components/ui/field";
@@ -9,12 +9,24 @@ import { requestJson } from "@/lib/http";
 import { todayInBangkok } from "@/lib/record-case-flow";
 import { TraineeMatrix } from "@/app/recruitment/_components/admin/trainee-matrix";
 import { TraineeReportDialog } from "@/app/recruitment/_components/admin/trainee-report-dialog";
+import { toEvalBoard, withEval, type EvalBoardData } from "@/app/recruitment/_components/admin/trainee-eval-board";
+import { TraineeEvalDrawer } from "@/app/recruitment/_components/admin/trainee-eval-drawer";
+import { TraineeEvalFormEditor } from "@/app/recruitment/_components/admin/trainee-eval-form-editor";
+import { TraineeEvalLinks } from "@/app/recruitment/_components/admin/trainee-eval-links";
+import type { EvalMonth } from "@/app/recruitment/_lib/trainee-eval";
 import type { TraineeBoard, TraineeBoardDriver } from "@/app/recruitment/_lib/drivers/trainee-board";
 import type { RequisitionVehicle } from "@/app/recruitment/_lib/requisitions/types";
 import { requisitionDailyKey } from "@/app/recruitment/_lib/drivers/types";
 import { issueOf } from "@/app/recruitment/_lib/drivers/trainees";
 
 type Data = { board: TraineeBoard; vehicles: SelectOption[] };
+
+/** วันที่สถานะเป็น `ฝ` ของคนหนึ่งคนในเดือนที่เปิด (กรอกเองชนะ ATMS) — ลิ้นชักแบบประเมินใช้นับ “ยังไม่ส่ง” */
+function trainingDaysOfDriver(d: TraineeBoardDriver): Set<string> {
+  const merged: Record<string, string> = { ...d.days };
+  for (const [iso, e] of Object.entries(d.manualDays)) if (e.code.trim()) merged[iso] = e.code;
+  return new Set(Object.entries(merged).filter(([, c]) => c.trim() === "ฝ").map(([iso]) => iso));
+}
 
 /** คนที่สถานะฝึกงาน (หน้าผู้สมัคร) — ตัวตั้งของตาราง (จำนวนแถว = จำนวนคนในตาราง) */
 export type TraineePerson = {
@@ -87,6 +99,10 @@ export function TraineeDailySection({
   onAlerts?: (count: number) => void;
 }) {
   const [reporting, setReporting] = useState(false);
+  /* แบบประเมินฝึกงาน (1 ธ.ค. 2569) — โหลดคู่กับตารางทีละเดือน · พังก็แค่ไม่มีคอลัมน์ประเมิน ตารางยังใช้ได้ */
+  const [evalData, setEvalData] = useState<EvalBoardData | null>(null);
+  const [evalOpen, setEvalOpen] = useState<"links" | "form" | null>(null);
+  const [evalPerson, setEvalPerson] = useState<TraineeBoardDriver | null>(null);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -145,6 +161,27 @@ export function TraineeDailySection({
     }
   }
 
+  const month = data?.board.month ?? "";
+  useEffect(() => {
+    if (!month) return;
+    let alive = true;
+    requestJson<EvalMonth>(`/api/recruitment/trainee-evals?month=${month}`, {}, "โหลดผลประเมินไม่สำเร็จ")
+      .then((res) => {
+        if (alive) setEvalData(toEvalBoard(res, todayInBangkok()));
+      })
+      .catch((err) => {
+        console.warn("[trainee-eval] โหลดผลประเมินไม่สำเร็จ —", err);
+        if (alive) setEvalData(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [month]);
+  const evals = useMemo(
+    () => (evalData ? { data: evalData, onOpen: setEvalPerson } : null),
+    [evalData],
+  );
+
   /* โหลดตอนเปิดหน้า และโหลดใหม่เมื่อรายชื่อคนฝึกงานเปลี่ยน */
   useEffect(() => {
     let alive = true;
@@ -185,9 +222,57 @@ export function TraineeDailySection({
     </button>
   );
 
+  /* ลิงก์ประเมิน — ส่งลิงก์แบบประเมินรายคน (แทนชีต “เช็คสถานะ”) · อยู่ก่อน RC Alert ในแถบเครื่องมือ */
+  const linksButton = evalData ? (
+    <button
+      type="button"
+      onClick={() => setEvalOpen("links")}
+      className="btn-sec inline-flex h-9 items-center gap-1.5 px-3.5 text-12-5 font-medium"
+    >
+      <ClipboardCheck size={15} strokeWidth={1.9} aria-hidden />
+      ลิงก์ประเมิน
+    </button>
+  ) : null;
+
   return (
     <section aria-label="สถานะฝึกงานรายวัน" className="flex flex-col gap-3">
       {reporting ? <TraineeReportDialog onClose={() => setReporting(false)} /> : null}
+      {evalData && evalOpen === "links" ? (
+        <TraineeEvalLinks
+          people={pool}
+          data={evalData}
+          onClose={() => setEvalOpen(null)}
+          onEditForm={() => setEvalOpen("form")}
+          onLinks={(links) =>
+            setEvalData((prev) =>
+              prev ? { ...prev, links: new Map([...prev.links, ...links.map((l) => [l.requisitionId, l] as const)]) } : prev,
+            )
+          }
+          onRevoked={(id) =>
+            setEvalData((prev) => {
+              if (!prev) return prev;
+              const links = new Map(prev.links);
+              links.delete(id);
+              return { ...prev, links };
+            })
+          }
+        />
+      ) : null}
+      {evalOpen === "form" ? (
+        <TraineeEvalFormEditor
+          onClose={() => setEvalOpen("links")}
+          onPublished={(version) => setEvalData((prev) => (prev ? { ...prev, formVersion: version } : prev))}
+        />
+      ) : null}
+      {evalData && evalPerson ? (
+        <TraineeEvalDrawer
+          data={evalData}
+          driver={evalPerson}
+          trainingDays={trainingDaysOfDriver(evalPerson)}
+          onClose={() => setEvalPerson(null)}
+          onSaved={(record) => setEvalData((prev) => (prev ? withEval(prev, record) : prev))}
+        />
+      ) : null}
 
       {error ? (
         <div className="mx-auto max-w-xl py-2">
@@ -198,7 +283,13 @@ export function TraineeDailySection({
           board={board}
           vehicles={data.vehicles}
           onMonth={load}
-          actions={alertButton}
+          actions={
+            <>
+              {linksButton}
+              {alertButton}
+            </>
+          }
+          evals={evals}
           toolbarSlot={toolbarSlot}
           filters={filters}
           onDaySaved={onDaySaved}

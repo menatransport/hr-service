@@ -506,6 +506,31 @@ export async function getDriverOnboarding(drivercode: string): Promise<Onboardin
 }
 
 /**
+ * คำขอใบเดียว + วันที่สถานะเป็น `ฝ` ตั้งแต่วันเริ่มฝึก (กรอกเองชนะ ATMS · กติกาเดียวกับ `countTrainedDays()`)
+ * — หน้าแบบประเมินฝึกงาน (`trainee-eval-store.ts`) ใช้ตรวจว่ายังฝึกงานอยู่ และนับ “ฝึกวันที่เท่าไร” · ใบยกเลิก = `null`
+ */
+export async function getTraineeRecord(id: string): Promise<{ record: OnboardingRecord; trainingDates: string[] } | null> {
+  if (!ObjectId.isValid(id)) return null;
+  const doc = await (await requisitions()).findOne({ _id: new ObjectId(id), status: { $ne: "cancelled" } });
+  if (!doc) return null;
+  const code = doc.drivercode;
+  const [[record], atms, manual] = await Promise.all([
+    toRecords([doc]),
+    readAtms(code ? [code] : []),
+    readManualDays([requisitionDailyKey(id), ...(code ? [code] : [])]),
+  ]);
+  const merged = new Map(code ? (atms.get(code)?.days ?? []) : []);
+  for (const byDay of [manual.get(requisitionDailyKey(id)), code ? manual.get(code) : undefined])
+    for (const [iso, e] of Object.entries(byDay ?? {})) merged.set(iso, e.code);
+  const start = trainingStart(record);
+  const trainingDates = [...merged]
+    .filter(([iso, c]) => c === "ฝ" && (!start || iso >= start))
+    .map(([iso]) => iso)
+    .sort();
+  return { record, trainingDates };
+}
+
+/**
  * `getDriverOnboarding()` ทีละหลายรหัส — `GET /api/drivers` ใช้เติมสถานะฝึกงาน + วันแจ้งสรรหา/เริ่มฝึก/รับรถ
  * · กติกาเดียวกัน (ไม่นับใบยกเลิก · แก้ล่าสุดชนะ) · รหัสที่ไม่ได้มาจากคำขอสรรหาไม่มีในผลลัพธ์
  */

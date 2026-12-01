@@ -52,11 +52,20 @@ export interface ApiGroup {
 /** พาธที่อยู่ในขอบเขตเอกสาร — `check_api_docs.mjs` อ่านรายการนี้ไปเทียบกับ route จริง */
 export const API_DOCS_SCOPE = ["/api/auth/", "/api/api-keys", "/api/recruitment/", "/api/drivers", "/api/uploads"];
 
-export const API_DOCS_VERSION = "4.12.0";
-export const API_DOCS_UPDATED = "2026-11-25";
+export const API_DOCS_VERSION = "4.13.0";
+export const API_DOCS_UPDATED = "2026-12-01";
 
 /** ใหม่สุดอยู่บน · เวอร์ชัน: ต่อท้ายเส้นใหม่/ฟิลด์ใหม่ = minor · เปลี่ยนรูปแบบที่ของเดิมพัง = major */
 export const API_CHANGELOG: { date: string; version: string; changes: string[] }[] = [
+  {
+    date: "2026-12-01",
+    version: "4.13.0",
+    changes: [
+      "เพิ่ม **แบบประเมินฝึกงานรายวัน** (ลิงก์รายคน `/recruitment/eval/{token}`): `GET/POST /api/recruitment/public/eval/{token}` (ไม่ต้องล็อกอิน · 20 ครั้ง/ชม./token) · `GET /api/recruitment/trainee-evals?month=` · `POST /api/recruitment/trainee-evals/links` · `DELETE …/links/{token}` · `PATCH /api/recruitment/trainee-evals/{id}` (ติดตามแล้ว)",
+      "ชุดคำถามแก้ได้แบบมีเวอร์ชัน: `GET /api/recruitment/trainee-evals/form` · `PUT/DELETE …/form/draft` · `POST …/form/publish`",
+      "`GET /api/recruitment/trainee-report` — `summary` เพิ่ม `evalFlags` และข้อความเพิ่มส่วน “ผลแบบประเมินฝึกงาน”",
+    ],
+  },
   {
     date: "2026-11-25",
     version: "4.12.0",
@@ -570,6 +579,115 @@ export const API_GROUPS: ApiGroup[] = [
         access: "login",
         params: [P("drivercode", "รหัส พจส."), P("fileId", "รหัสไฟล์")],
         response: "{ documents: DriverDocument[] }",
+      },
+    ],
+  },
+
+  /* ---------------------------------------------------------- trainee eval */
+  {
+    id: "trainee-evals",
+    title: "แบบประเมินฝึกงานรายวัน",
+    description:
+      "แทน Google Form “รายงานผลการฝึกงานประจำวัน” — ลิงก์รายคนผูกกับ**คำขอสรรหา** (`requisitionId`) ใช้ได้ตราบที่คนนั้นยังอยู่ขั้นฝึกงาน · ส่งวันละหนึ่งใบ (ส่งซ้ำ = แก้) เฉพาะวันนี้/เมื่อวาน · ระดับ `ok` / `watch` / `contact` คิดตอนบันทึก · ชุดคำถามมีเวอร์ชัน คำตอบเก็บ `formVersion` + `snapshot`",
+    endpoints: [
+      {
+        method: "GET",
+        path: "/api/recruitment/public/eval/{token}",
+        summary: "ข้อมูลหน้าแบบประเมินของคนขับ",
+        description: "ไม่ต้องล็อกอิน — ด่านคือ token สุ่ม 256 บิต · ลิงก์ถูกยกเลิก/คนนั้นพ้นขั้นฝึกงาน = 404 ข้อความเดียว",
+        access: "public",
+        params: [P("token", "token ในลิงก์")],
+        response:
+          "{ token, name, position, plant, trainer, today, yesterday, trainingDay: { [date]: number }, form: { version, questions }, answers: { [date]: { answers, submittedAt } } }",
+        errors: [{ status: 404, when: "ลิงก์ใช้ไม่ได้" }],
+      },
+      {
+        method: "POST",
+        path: "/api/recruitment/public/eval/{token}",
+        summary: "คนขับส่งแบบประเมิน",
+        description: "บันทึกหนึ่งใบต่อวัน (ส่งซ้ำ = แก้ และเปิดธงใหม่) · จำกัด 20 ครั้ง/ชม./token",
+        access: "public",
+        params: [
+          P("token", "token ในลิงก์"),
+          { name: "date", in: "body", type: "YYYY-MM-DD", required: true, desc: "วันนี้หรือเมื่อวาน (เวลาไทย) เท่านั้น" },
+          { name: "answers", in: "body", type: "{ [key]: optionId | optionId[] | string }", required: true, desc: "คำตอบตามชุดที่เผยแพร่อยู่" },
+          { name: "formVersion", in: "body", type: "number", desc: "เวอร์ชันที่หน้าเปิดอยู่ — ไม่ตรงกับปัจจุบัน = 400 ให้โหลดใหม่" },
+        ],
+        response: "{ date, submittedAt, edited }",
+        errors: [{ status: 400, when: "ลิงก์ใช้ไม่ได้ · วันที่นอกช่วง · ตอบไม่ครบ · ส่งถี่เกิน · ชุดคำถามเพิ่งเปลี่ยน" }],
+      },
+      {
+        method: "GET",
+        path: "/api/recruitment/trainee-evals",
+        summary: "คำตอบของเดือน + ลิงก์ที่ใช้ได้",
+        description: "ตั้งแต่ 7 วันก่อนต้นเดือนถึงสิ้นเดือน · ตารางสถานะฝึกงานโหลดคู่กับ `trainee-board`",
+        access: "login",
+        params: [{ name: "month", in: "query", type: "YYYY-MM", desc: "ไม่ส่ง = เดือนปัจจุบัน" }],
+        response:
+          "{ month, from, formVersion, evals: [{ id, requisitionId, drivercode, date, trainingDay, formVersion, snapshot, answers, level, flags, source, submittedAt, editCount, ack }], links: [{ requisitionId, token, createdAt, createdBy }] }",
+      },
+      {
+        method: "POST",
+        path: "/api/recruitment/trainee-evals/links",
+        summary: "ออกลิงก์แบบประเมินรายคน",
+        description: "มีลิงก์ที่ใช้ได้อยู่แล้ว = คืนอันเดิม · คนที่ไม่ได้อยู่ขั้นฝึกงานถูกข้าม",
+        access: "login",
+        params: [{ name: "requisitionIds", in: "body", type: "string[] ≤ 200", required: true, desc: "id คำขอสรรหา" }],
+        response: "{ links: [{ requisitionId, token, createdAt, createdBy }], skipped: string[] }",
+      },
+      {
+        method: "DELETE",
+        path: "/api/recruitment/trainee-evals/links/{token}",
+        summary: "ยกเลิกลิงก์",
+        description: "คำตอบที่ส่งแล้วยังอยู่ · ออกลิงก์ใหม่ได้",
+        access: "login",
+        params: [P("token", "token ของลิงก์")],
+        response: "{ revoked: true }",
+      },
+      {
+        method: "PATCH",
+        path: "/api/recruitment/trainee-evals/{id}",
+        summary: "ติดตามแล้ว / เปิดธงกลับ",
+        access: "login",
+        params: [
+          P("id", "`<requisitionId>:<YYYY-MM-DD>` (encode `:`)"),
+          { name: "ack", in: "body", type: "{ note } | null", required: true, desc: "`null` = เปิดธงกลับ" },
+        ],
+        response: "คำตอบหนึ่งใบ (รูปเดียวกับใน GET)",
+      },
+      {
+        method: "GET",
+        path: "/api/recruitment/trainee-evals/form",
+        summary: "ชุดคำถาม: ที่ใช้อยู่ + ร่าง + ประวัติเวอร์ชัน",
+        description: "ยังไม่มีชุดไหน = เติม v1 ตั้งต้นให้",
+        access: "login",
+        response: "{ published: EvalForm, draft: EvalForm | null, versions: [{ version, status, publishedAt, publishedBy, questions }] }",
+      },
+      {
+        method: "PUT",
+        path: "/api/recruitment/trainee-evals/form/draft",
+        summary: "บันทึกร่างชุดคำถาม",
+        description: "key/id ที่เคยเผยแพร่ต้องอยู่ครบ (ปิดได้ ลบไม่ได้) · ชนิดคำถามเดิมเปลี่ยนไม่ได้",
+        access: "login",
+        params: [{ name: "questions", in: "body", type: "EvalQuestion[] ≤ 30", required: true, desc: "ทั้งชุด" }],
+        response: "เหมือน GET form",
+        errors: [{ status: 400, when: "ชุดคำถามไม่ผ่านการตรวจ" }],
+      },
+      {
+        method: "DELETE",
+        path: "/api/recruitment/trainee-evals/form/draft",
+        summary: "ทิ้งร่าง",
+        access: "login",
+        response: "เหมือน GET form",
+      },
+      {
+        method: "POST",
+        path: "/api/recruitment/trainee-evals/form/publish",
+        summary: "เผยแพร่ร่างเป็นเวอร์ชันใหม่",
+        description: "ลิงก์ทุกอันใช้ทันที · คำตอบเก่ายังผูกกับเวอร์ชันของมัน",
+        access: "login",
+        response: "เหมือน GET form",
+        errors: [{ status: 400, when: "ไม่มีร่าง" }],
       },
     ],
   },

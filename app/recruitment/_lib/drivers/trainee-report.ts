@@ -12,6 +12,8 @@ import { loadManualDay } from "./registry";
 import { requisitionDailyKey } from "./types";
 import { getTraineeBoard } from "./trainee-board";
 import { REPORT_ISSUES, issueOf, type ReportIssue } from "./trainees";
+import { evalsOfDay } from "@/app/recruitment/_lib/trainee-eval-store";
+import { LEVEL_LABEL } from "@/app/recruitment/_lib/trainee-eval";
 
 /**
  * รายงานสถานะฝึกงานประจำวัน (“🚨RC Alert”) ที่ RC คัดลอกไปส่งกลุ่มไลน์ — **ฝั่งเซิร์ฟเวอร์เท่านั้น**
@@ -22,6 +24,8 @@ import { REPORT_ISSUES, issueOf, type ReportIssue } from "./trainees";
  *    (คนที่เพิ่งลาออก/ถูกปลด ใบสมัครย้ายไปยกเลิกแล้วแต่ยังต้องขึ้นรายงานวันนั้น)
  * 2. **พนักงานใหม่มาเริ่มงาน** — วันเริ่มฝึก (`onboarding.rc.trainingStartOn`) ตรงกับวันที่รายงาน
  * 3. **รอรับรถ** — `awaitingHandover()`: RC ลง `ร` (รับรถ) ในตารางสถานะฝึกงาน (กติกาเดียวกับแดชบอร์ด)
+ * + **ผลแบบประเมินฝึกงาน** (1 ธ.ค. 2569) — คำตอบวันนั้นที่ระดับ เฝ้าดู/ต้องติดต่อ และยังไม่ “ติดตามแล้ว” ต่อท้ายส่วนที่ 1
+ *   (ไม่มีธง = ไม่ขึ้นบรรทัดเลย · อ่านไม่สำเร็จ = ข้ามเงียบ ๆ รายงานเดิมยังออกได้)
  *
  * ข้อมูลคน: ทะเบียน พจส. ก่อน (คำนำหน้า · ตำแหน่ง · ลูกค้า · แพล้นท์ ตามที่ฝ่ายบุคคลเขียน) ไม่มีค่อยใช้คำขอสรรหา
  * + คำตอบ “คำนำหน้า” ในใบสมัคร
@@ -67,6 +71,8 @@ export interface TraineeReportSummary {
   issues: number;
   starters: number;
   waiting: number;
+  /** คนที่ผลแบบประเมินวันนั้นขึ้นธง (ยังไม่ติดตาม) */
+  evalFlags: number;
 }
 
 /** ชื่อในทะเบียนบางแถวพิมพ์คำนำหน้าติดมา — ตัดออกไม่ให้ซ้ำกับช่องคำนำหน้า */
@@ -75,10 +81,14 @@ function stripPrefix(name: string, prefix: string): string {
 }
 
 export async function buildTraineeReport(dateISO: string): Promise<{ text: string; summary: TraineeReportSummary }> {
-  const [records, dayEntries, questions] = await Promise.all([
+  const [records, dayEntries, questions, dayEvals] = await Promise.all([
     getOnboardingRecords(),
     loadManualDay(dateISO),
     listActiveQuestions(),
+    evalsOfDay(dateISO).catch((err) => {
+      console.warn("[trainee-report] อ่านผลแบบประเมินไม่สำเร็จ —", err);
+      return [];
+    }),
   ]);
 
   const active = records.filter((r) => r.match && !r.applicant);
@@ -102,7 +112,14 @@ export async function buildTraineeReport(dateISO: string): Promise<{ text: strin
     (r) => (r.match?.status === "training" || r.match?.status === "interview_passed") && r.trainingStartOn === dateISO,
   );
   const waiting = active.filter(awaitingHandover);
-  const allCodes = [...new Set([...codes, ...starters.map((r) => r.drivercode), ...waiting.map((r) => r.drivercode)])].filter(Boolean);
+  const allCodes = [
+    ...new Set([
+      ...codes,
+      ...starters.map((r) => r.drivercode),
+      ...waiting.map((r) => r.drivercode),
+      ...dayEvals.map((e) => e.drivercode),
+    ]),
+  ].filter(Boolean);
   const people = await peopleOf(allCodes, [...training, ...starters, ...waiting], questions);
   const personOf = (r: OnboardingRecord): Person =>
     (r.drivercode && people.byCode.get(r.drivercode)) || people.fromRecord(r);
@@ -140,6 +157,21 @@ export async function buildTraineeReport(dateISO: string): Promise<{ text: strin
     }
   }
 
+  /* ---------- 1b. ผลแบบประเมินฝึกงาน — ต้องติดต่อก่อน เฝ้าดูตามหลัง */
+  const flagged = dayEvals
+    .filter((e) => e.level !== "ok" && !e.ack)
+    .sort((a, b) => (a.level === b.level ? 0 : a.level === "contact" ? -1 : 1));
+  if (flagged.length) {
+    out.push(`📝 ผลแบบประเมินฝึกงาน ${flagged.length} คน`);
+    for (const e of flagged) {
+      const record = active.find((r) => r.id === e.requisitionId);
+      const person = (e.drivercode && people.byCode.get(e.drivercode)) || (record ? people.fromRecord(record) : null);
+      out.push(`🔹${person ? personLine(person) : e.drivercode} (${LEVEL_LABEL[e.level]})`);
+      if (e.flags.length) out.push(`: ${e.flags.slice(0, 3).join(" · ")}`);
+    }
+    out.push("");
+  }
+
   /* ---------- 2. พนักงานใหม่ */
   out.push(LINE, "");
   if (starters.length) {
@@ -156,7 +188,7 @@ export async function buildTraineeReport(dateISO: string): Promise<{ text: strin
   const issueCount = [...issues.values()].reduce((n, list) => n + list.length, 0);
   return {
     text: out.join("\n").trimEnd(),
-    summary: { issues: issueCount, starters: starters.length, waiting: waiting.length },
+    summary: { issues: issueCount, starters: starters.length, waiting: waiting.length, evalFlags: flagged.length },
   };
 }
 

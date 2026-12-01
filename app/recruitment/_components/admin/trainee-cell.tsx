@@ -15,6 +15,7 @@ import {
   type TraineeDailyEntry,
 } from "@/app/recruitment/_lib/drivers/types";
 import { TONE_FILL, TONE_TEXT, cellTone, reasonRuleOf } from "@/app/recruitment/_lib/drivers/trainees";
+import { LEVEL_DOT, LEVEL_LABEL, type DayMark } from "@/app/recruitment/_lib/trainee-eval";
 
 /**
  * หนึ่งช่องในตารางติดตามฝึกงาน — **ผ่าทแยงเป็นสองสามเหลี่ยม**
@@ -79,6 +80,8 @@ export interface TraineeCellProps {
   editable: boolean;
   /** `prev` = รหัสที่กรอกเองก่อนบันทึก — หน้าผู้สมัครใช้รู้ว่ากด/ถอด `ร` (รอรับรถ) */
   onSaved: (drivercode: string, iso: string, entry: TraineeDailyEntry | null, prev: string) => void;
+  /** จุดเล็กมุมขวาบน = ผลแบบประเมินฝึกงานของวันนั้น (`dayMark()`) · ว่าง = ไม่มีจุด */
+  evalMark?: DayMark | null;
 }
 
 export const TraineeCell = memo(function TraineeCell({
@@ -93,6 +96,7 @@ export const TraineeCell = memo(function TraineeCell({
   isStart,
   editable,
   onSaved,
+  evalMark,
 }: TraineeCellProps) {
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -162,6 +166,13 @@ export const TraineeCell = memo(function TraineeCell({
         </span>
       ) : null}
 
+      {evalMark ? (
+        <span
+          aria-hidden
+          className={`absolute top-0.5 right-0.5 size-1.5 rounded-full ring-1 ring-base-100 ${LEVEL_DOT[evalMark]}`}
+        />
+      ) : null}
+
       {saving ? (
         <span className="absolute inset-0 flex items-center justify-center bg-base-100/70">
           <Loader2 size={13} strokeWidth={2.2} aria-hidden className="animate-spin text-mut" />
@@ -180,7 +191,11 @@ export const TraineeCell = memo(function TraineeCell({
     <button
       ref={cellRef}
       type="button"
-      title={cellTitle(driverName, iso, atms, manual, note, beforeStart, trial)}
+      title={
+        cellTitle(driverName, iso, atms, manual, note, beforeStart, trial) +
+        (evalMark ? `
+แบบประเมิน: ${evalMark === "missing" ? "ยังไม่ส่ง" : LEVEL_LABEL[evalMark]}` : "")
+      }
       onClick={canEdit && !editing ? () => setEditing(true) : undefined}
       className={`block w-full rounded-[5px] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:ring-2 data-[state=open]:ring-primary ${
         canEdit ? "cursor-pointer hover:ring-1 hover:ring-ink/25" : "cursor-default"

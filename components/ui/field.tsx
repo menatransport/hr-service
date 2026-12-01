@@ -354,7 +354,7 @@ export function CheckboxGroupField({
   return (
     <Frame {...frame}>
       <div className="flex flex-wrap gap-2">
-        {options.map((opt) => {
+        {options.map((opt, i) => {
           const on = value.includes(opt.value);
           return (
             <label
@@ -371,7 +371,8 @@ export function CheckboxGroupField({
             >
               <input
                 type="checkbox"
-                id={`${id}-${opt.value}`}
+                /* ตัวแรกใช้ id ของกลุ่ม — `<label htmlFor={id}>` ของ `Frame` จึงชี้ไปที่ input จริง */
+                id={i === 0 ? id : `${id}-${opt.value}`}
                 className="sr-only"
                 checked={on}
                 disabled={readOnly}
@@ -384,6 +385,70 @@ export function CheckboxGroupField({
                 }`}
               >
                 {on ? <Check size={11} strokeWidth={3} /> : null}
+              </span>
+              {opt.label}
+            </label>
+          );
+        })}
+      </div>
+    </Frame>
+  );
+}
+
+/**
+ * เลือกข้อเดียวแบบแตะ — ตัวเลือกเรียงเป็นแถวเต็มกว้าง (มือถือ) ไม่ใช่ dropdown
+ *
+ * ใช้กับแบบประเมินฝึกงาน (1 ธ.ค. 2569) ที่ทุกข้อมีตัวเลือกสั้น 4–5 ข้อและคนขับตอบทุกวัน —
+ * แตะครั้งเดียวจบ ไม่ต้องกาง `<select>` · เป็น `radio` จริง (Tab/ลูกศรใช้ได้) ซ่อนไว้ใต้ป้าย
+ * · ฟอร์มสมัครงานยังใช้ `NativeSelectField` ตามเหตุผลที่ `question-field.tsx`
+ */
+export function RadioGroupField({
+  value,
+  onChange,
+  options,
+  ...frame
+}: FieldBase & {
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  const { id, readOnly, optional, size = "md" } = frame;
+
+  return (
+    <Frame {...frame}>
+      <div role="radiogroup" aria-required={optional ? undefined : true} className="flex flex-col gap-1.5">
+        {options.map((opt, i) => {
+          const on = value === opt.value;
+          return (
+            <label
+              key={opt.value}
+              className={`flex cursor-pointer items-center gap-2.5 rounded-field border transition-colors ${
+                size === "lg" ? "px-3.5 py-2.5 text-sm" : "px-3 py-2 text-13"
+              } ${
+                readOnly
+                  ? "cursor-not-allowed border-line bg-base-200 text-mut"
+                  : on
+                    ? "border-primary/60 bg-soft font-medium text-ink"
+                    : "border-line hover:border-primary/40"
+              }`}
+            >
+              <input
+                type="radio"
+                name={id}
+                /* ตัวแรกใช้ id ของกลุ่ม — `<label htmlFor={id}>` ของ `Frame` จึงชี้ไปที่ input จริง */
+                id={i === 0 ? id : `${id}-${opt.value}`}
+                className="sr-only"
+                checked={on}
+                disabled={readOnly}
+                onChange={() => onChange(opt.value)}
+              />
+              <span
+                aria-hidden
+                className={`flex size-4 flex-none items-center justify-center rounded-full border transition-colors ${
+                  on ? "border-primary" : "border-line"
+                }`}
+              >
+                {on ? <span className="size-2 rounded-full bg-primary" /> : null}
               </span>
               {opt.label}
             </label>
