@@ -9,7 +9,10 @@ import {
   updateDriverProfile,
 } from "@/app/recruitment/_lib/drivers/registry";
 import { toDriverDto } from "@/app/recruitment/_lib/drivers/api";
-import { getDriverOnboarding } from "@/app/recruitment/_lib/requisitions/onboarding-store";
+import {
+  getDriverOnboarding,
+  getDriversRequisitionHistory,
+} from "@/app/recruitment/_lib/requisitions/onboarding-store";
 import { registryWriteDenied } from "@/app/api/drivers/_lib/guard";
 
 /**
@@ -47,8 +50,11 @@ export async function GET(
       );
     }
 
-    const onboarding = await getDriverOnboarding(drivercode).catch(() => null);
-    const res = ok(toDriverDto(driver, onboarding));
+    const [onboarding, history] = await Promise.all([
+      getDriverOnboarding(drivercode).catch(() => null),
+      getDriversRequisitionHistory([drivercode]).catch(() => new Map()),
+    ]);
+    const res = ok(toDriverDto(driver, onboarding, history.get(driver.drivercode) ?? []));
     res.headers.set("Cache-Control", "private, no-store");
     return res;
   } catch (err) {

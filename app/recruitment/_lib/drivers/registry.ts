@@ -45,6 +45,7 @@ import {
   TRANSFER_REASON_CODE,
   requisitionDailyKey,
   type DriverExitKind,
+  type DriverRequisitionRef,
 } from "./types";
 
 /**
@@ -1067,6 +1068,9 @@ const EXPORT_FIELDS: DriverField[] = [...PROFILE_FIELDS, ...HR_FIELDS.filter((f)
 
 /** แถวของชีต “ทะเบียนเต็ม” — ประวัติรายคน + ที่มาของแถว (นำเข้า Excel / รับจากหน้าติดตามพนักงานใหม่) */
 export type DriverExportRow = DriverProfileRecord & { source: string; sourceAt: string };
+
+/** แถวที่ `POST /api/drivers/export` ส่งกลับ — + JR ที่เคยใช้ (เติมที่ route · ตัวนี้ import onboarding-store ไม่ได้ วนกัน) */
+export type DriverExportSheetRow = DriverExportRow & { requisitions: DriverRequisitionRef[] };
 
 /**
  * ทะเบียนเต็มของรหัสที่ขอ — สำหรับชีตที่สองของไฟล์ Excel หน้าทะเบียน (`POST /api/drivers/export`)

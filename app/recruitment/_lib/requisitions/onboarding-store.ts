@@ -3,7 +3,12 @@ import { ObjectId, type WithId } from "mongodb";
 import { etlCol, hrCol } from "@/lib/db";
 import { todayInBangkok } from "@/lib/record-case-flow";
 import { findIssuedCodeByName, readDriver, readDrivers } from "@/app/recruitment/_lib/drivers/master";
-import { isExitStatus, requisitionDailyKey, workStatusFullLabel } from "@/app/recruitment/_lib/drivers/types";
+import {
+  isExitStatus,
+  requisitionDailyKey,
+  workStatusFullLabel,
+  type DriverRequisitionRef,
+} from "@/app/recruitment/_lib/drivers/types";
 import { loadManualDays, setTraineeDaily } from "@/app/recruitment/_lib/drivers/registry";
 import { listApplications, updateApplication } from "@/app/recruitment/_lib/applications";
 import {
@@ -544,6 +549,44 @@ export async function getDriversOnboarding(drivercodes: readonly string[]): Prom
   for (const doc of docs) if (!latest.has(doc.drivercode)) latest.set(doc.drivercode, doc);
   const records = await toRecords([...latest.values()]);
   return new Map(records.map((r) => [r.drivercode, r]));
+}
+
+/**
+ * JR ทุกใบที่เคยผูกรหัสเหล่านี้ — **รวมใบยกเลิก** (ต่างจาก `getDriversOnboarding()`) และอัตราที่คนหลุดไปแล้ว
+ * (`pastOnboarding.drivercode`) · เรียงตามวันแจ้งสรรหา เก่า → ใหม่ · รหัสที่ไม่เคยมี JR ไม่มีในผลลัพธ์
+ */
+export async function getDriversRequisitionHistory(
+  drivercodes: readonly string[],
+): Promise<Map<string, DriverRequisitionRef[]>> {
+  const codes = [...new Set(drivercodes.map((c) => c.trim()).filter(Boolean))];
+  const out = new Map<string, DriverRequisitionRef[]>();
+  if (!codes.length) return out;
+  const docs = await (await requisitions())
+    .find(
+      { $or: [{ drivercode: { $in: codes } }, { "pastOnboarding.drivercode": { $in: codes } }] },
+      { projection: { code: 1, requestedOn: 1, status: 1, drivercode: 1, "pastOnboarding.drivercode": 1 } },
+    )
+    .toArray();
+  const wanted = new Set(codes);
+  for (const doc of docs) {
+    const linked = doc.drivercode ?? "";
+    const holders = new Set([linked, ...(doc.pastOnboarding ?? []).map((p) => p.drivercode ?? "")]);
+    for (const code of holders) {
+      if (!wanted.has(code)) continue;
+      const list = out.get(code) ?? [];
+      list.push({
+        jr: doc.code,
+        requisitionId: doc._id.toHexString(),
+        requestedOn: doc.requestedOn ?? "",
+        status: doc.status,
+        linked: code === linked,
+      });
+      out.set(code, list);
+    }
+  }
+  for (const list of out.values())
+    list.sort((a, b) => a.requestedOn.localeCompare(b.requestedOn) || a.jr.localeCompare(b.jr));
+  return out;
 }
 
 export interface RcForm {

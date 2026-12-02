@@ -2,7 +2,9 @@ import {
   driverDocTypeLabel,
   workStatusFullLabel,
   type DriverRecord,
+  type DriverRequisitionRef,
 } from "./types";
+import { REQUISITION_STATUS_LABEL, type RequisitionStatus } from "@/app/recruitment/_lib/requisitions/types";
 import type { DriverExportRow, DriverProfileRecord } from "./registry";
 import {
   stageOf,
@@ -72,6 +74,18 @@ export interface DriverDto {
     /** วันที่รับรถแล้ว (KA บันทึก) */
     handoverOn: string | null;
   } | null;
+  /**
+   * JR ทุกใบที่เคยผูกรหัสนี้ **รวมใบยกเลิก** เรียงวันแจ้งสรรหาเก่า → ใหม่ · ไม่เคยมี = `[]`
+   * · `linked: false` = คนนี้หลุดจากอัตรานั้นแล้ว (อัตราเปิดรับใหม่ให้คนอื่น)
+   */
+  recruitmentHistory: {
+    jr: string;
+    requisitionId: string;
+    requestedOn: string | null;
+    status: RequisitionStatus;
+    statusLabel: string;
+    linked: boolean;
+  }[];
   contact: {
     phone: string | null;
     phoneAlt: string | null;
@@ -147,7 +161,11 @@ function vehicleOf(d: DriverProfileRecord): DriverDto["vehicle"] {
   };
 }
 
-export function toDriverDto(d: DriverProfileRecord, onboarding: OnboardingRecord | null = null): DriverDto {
+export function toDriverDto(
+  d: DriverProfileRecord,
+  onboarding: OnboardingRecord | null = null,
+  history: readonly DriverRequisitionRef[] = [],
+): DriverDto {
   const code = encodeURIComponent(d.drivercode);
   const hidden = d.personalHidden;
   const mainStatus = mainStatusOf(d, onboarding);
@@ -180,6 +198,14 @@ export function toDriverDto(d: DriverProfileRecord, onboarding: OnboardingRecord
           handoverOn: orNull(val(onboarding.onboarding, "handover", "handoverOn")),
         }
       : null,
+    recruitmentHistory: history.map((r) => ({
+      jr: r.jr,
+      requisitionId: r.requisitionId,
+      requestedOn: orNull(r.requestedOn),
+      status: r.status,
+      statusLabel: REQUISITION_STATUS_LABEL[r.status] ?? r.status,
+      linked: r.linked,
+    })),
     contact: hidden
       ? null
       : {
@@ -248,8 +274,12 @@ export type DriverListItemDto = Omit<DriverDto, "documents"> & {
   registry: { source: string | null; at: string | null };
 };
 
-export function toDriverListItemDto(d: DriverExportRow, onboarding: OnboardingRecord | null = null): DriverListItemDto {
-  const { documents, ...item } = toDriverDto(d, onboarding);
+export function toDriverListItemDto(
+  d: DriverExportRow,
+  onboarding: OnboardingRecord | null = null,
+  history: readonly DriverRequisitionRef[] = [],
+): DriverListItemDto {
+  const { documents, ...item } = toDriverDto(d, onboarding, history);
   void documents;
   return {
     ...item,

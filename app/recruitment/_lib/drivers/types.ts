@@ -1,7 +1,7 @@
 import { CarFront, IdCard } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Controllable, ExitType } from "@/app/recruitment/_lib/resign-reasons/types";
-import { OTHER, POSITIONS } from "@/app/recruitment/_lib/requisitions/types";
+import { OTHER, POSITIONS, type RequisitionStatus } from "@/app/recruitment/_lib/requisitions/types";
 
 /**
  * ทะเบียนประวัติ พจส. — ชนิดข้อมูลและตัวช่วยแสดงผล **ใช้ได้ทั้ง server และ client**
@@ -1359,4 +1359,23 @@ export interface DriverPick {
   active: boolean;
   /** วันเริ่มงาน `YYYY-MM-DD` — ห้องเช่าใช้เป็นวันเข้าพักตั้งต้น */
   startDate: string;
+}
+
+/**
+ * คำขอสรรหา (JR) ที่เคยผูกรหัสนี้ — **รวมใบที่ยกเลิกแล้ว** และอัตราที่คนนี้หลุดออกไป (เปิดรับใหม่ให้คนอื่น)
+ * · Excel ทะเบียน + `recruitmentHistory` ของ `GET /api/drivers` อ่านจากนี่ (Bew 2 ธ.ค. 2569)
+ * · `linked` = ใบนั้นยังผูกรหัสนี้อยู่ · `false` = คนนี้ถูกย้ายไป `pastOnboarding` แล้ว
+ */
+export interface DriverRequisitionRef {
+  jr: string;
+  requisitionId: string;
+  /** วันที่แจ้งสรรหา `YYYY-MM-DD` */
+  requestedOn: string;
+  status: RequisitionStatus;
+  linked: boolean;
+}
+
+/** JR หลักของคน — ใบล่าสุดที่ยังผูกอยู่และไม่ยกเลิก · ไม่มี = ใบล่าสุดที่เคยใช้ (`refs` เรียงวันแจ้งเก่า → ใหม่) */
+export function primaryRequisition(refs: readonly DriverRequisitionRef[]): DriverRequisitionRef | null {
+  return refs.findLast((r) => r.linked && r.status !== "cancelled") ?? refs.at(-1) ?? null;
 }

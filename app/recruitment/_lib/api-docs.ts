@@ -58,6 +58,14 @@ export const API_DOCS_UPDATED = "2026-12-01";
 /** ใหม่สุดอยู่บน · เวอร์ชัน: ต่อท้ายเส้นใหม่/ฟิลด์ใหม่ = minor · เปลี่ยนรูปแบบที่ของเดิมพัง = major */
 export const API_CHANGELOG: { date: string; version: string; changes: string[] }[] = [
   {
+    date: "2026-12-02",
+    version: "4.14.0",
+    changes: [
+      "`GET /api/drivers` · `GET /api/drivers/{drivercode}` เพิ่ม `recruitmentHistory` — JR ทุกใบที่เคยผูกรหัสนี้ **รวมใบยกเลิก** (`jr` · `requisitionId` · `requestedOn` วันที่แจ้งสรรหา · `status` · `statusLabel` · `linked` = ยังผูกอยู่) เรียงวันแจ้งเก่า → ใหม่ · ไม่เคยมี = `[]` · `recruitment` เดิมไม่เปลี่ยน",
+      "`POST /api/drivers/export` แต่ละแถวเพิ่ม `requisitions` (ชุดเดียวกัน) — Excel ทะเบียนมีคอลัมน์ เลข JR · วันที่แจ้งสรรหา · JR ที่เคยใช้ทั้งหมด",
+    ],
+  },
+  {
     date: "2026-12-01",
     version: "4.13.0",
     changes: [
@@ -383,7 +391,7 @@ export const API_GROUPS: ApiGroup[] = [
         access: "login",
         params: [P("drivercode", "รหัส พจส.")],
         response:
-          "{ drivercode, name, photoUrl, status: \"active\"|\"resigned\", mainStatus: \"working\"|\"training\"|\"resigned\"|\"transferred\"|\"to_pjs\", mainStatusLabel, birthDate, age, personalHidden, employment: { ownerType, branch, site, startDate, tenureMonths, tenureDays }, recruitment: { jr, requisitionId, requestedOn, trainingStartOn, handoverMarkedOn, handoverOn } | null, contact: { phone, phoneAlt, emergency: { name, relation, phone } }, license: { number, type, expiryDate, daysLeft }, idCard: { number, expiryDate, daysLeft }, vehicle: { code, plateNo, type, brand, model, customer, plant }, resignation: { kind: \"resign\"|\"transfer\"|\"pjs\", date, reasonCode, reasonLabel, category, exitType, note, recordedAt, recordedBy }, work: { latestStatus, latestStatusLabel, latestDate }, documents: [{ fileId, docType, docTypeLabel, name, contentType, size, uploadedAt, url }] }",
+          "{ drivercode, name, photoUrl, status: \"active\"|\"resigned\", mainStatus: \"working\"|\"training\"|\"resigned\"|\"transferred\"|\"to_pjs\", mainStatusLabel, birthDate, age, personalHidden, employment: { ownerType, branch, site, startDate, tenureMonths, tenureDays }, recruitment: { jr, requisitionId, requestedOn, trainingStartOn, handoverMarkedOn, handoverOn } | null, recruitmentHistory: [{ jr, requisitionId, requestedOn, status, statusLabel, linked }], contact: { phone, phoneAlt, emergency: { name, relation, phone } }, license: { number, type, expiryDate, daysLeft }, idCard: { number, expiryDate, daysLeft }, vehicle: { code, plateNo, type, brand, model, customer, plant }, resignation: { kind: \"resign\"|\"transfer\"|\"pjs\", date, reasonCode, reasonLabel, category, exitType, note, recordedAt, recordedBy }, work: { latestStatus, latestStatusLabel, latestDate }, documents: [{ fileId, docType, docTypeLabel, name, contentType, size, uploadedAt, url }] }",
         errors: [{ status: 404, when: "ไม่พบรหัส พจส. ในทะเบียน" }],
       },
       {

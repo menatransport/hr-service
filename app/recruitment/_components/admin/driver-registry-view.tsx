@@ -39,7 +39,7 @@ import { xlsxDate, type XlsxColumn, type XlsxSheet } from "@/lib/xlsx-table";
 import { requestJson } from "@/lib/http";
 import { useIsDesktop } from "@/lib/use-is-desktop";
 import { MascotLoader } from "@/components/ui/mascot";
-import type { DriverExportRow } from "@/app/recruitment/_lib/drivers/registry";
+import type { DriverExportSheetRow } from "@/app/recruitment/_lib/drivers/registry";
 import {
   SegmentedControl,
   SummaryBody,
@@ -63,6 +63,7 @@ import {
   isProbation,
   licenseState,
   primaryPhone,
+  primaryRequisition,
   THAI_MONTHS_SHORT,
   workStatusFullLabel,
   workStatusTone,
@@ -72,6 +73,7 @@ import {
   type LicenseState,
 } from "@/app/recruitment/_lib/drivers/types";
 import { thaiCompare } from "@/lib/thai-order";
+import { REQUISITION_STATUS_LABEL } from "@/app/recruitment/_lib/requisitions/types";
 import { CONTROLLABLE_CHIP, CONTROLLABLE_OPTIONS, controllableLabel } from "@/app/recruitment/_lib/resign-reasons/types";
 import { RECRUIT_SITES, type RecruitSite } from "@/app/recruitment/_lib/sites";
 import { MixerTabs, mixerCounts, type MixerPick } from "@/app/recruitment/_components/admin/position-tag";
@@ -425,27 +427,51 @@ const formatExitMonth = (key: string) =>
 async function driverSheet(
   rows: DriverListRecord[],
   resigned: boolean,
-): Promise<Pick<XlsxSheet<DriverExportRow>, "columns" | "rows">> {
-  const full = await requestJson<DriverExportRow[]>(
+): Promise<Pick<XlsxSheet<DriverExportSheetRow>, "columns" | "rows">> {
+  const full = await requestJson<DriverExportSheetRow[]>(
     "/api/drivers/export",
     { method: "POST", body: { codes: rows.map((d) => d.drivercode) } },
     "ดึงข้อมูลทะเบียนไม่สำเร็จ",
   );
   const date = (iso: string) => xlsxDate(iso);
-  const license = (d: DriverExportRow) => licenseState(d.licenseDaysLeft);
-  const vehicleColumns: XlsxColumn<DriverExportRow>[] = [
+  const license = (d: DriverExportSheetRow) => licenseState(d.licenseDaysLeft);
+  /* JR ที่เคยใช้ รวมใบยกเลิก — เลข/วันแจ้งของใบหลัก + รายการทุกใบ (Bew 2 ธ.ค. 2569) */
+  const jr = (d: DriverExportSheetRow) => primaryRequisition(d.requisitions);
+  const jrColumns: XlsxColumn<DriverExportSheetRow>[] = [
+    {
+      header: "เลข JR",
+      width: 12,
+      kind: "code",
+      value: (d) => jr(d)?.jr,
+      tone: (d) => (jr(d)?.status === "cancelled" ? "warn" : null),
+    },
+    { header: "วันที่แจ้งสรรหา", width: 13, kind: "date", value: (d) => date(jr(d)?.requestedOn ?? "") },
+    {
+      header: "JR ที่เคยใช้ทั้งหมด",
+      width: 40,
+      value: (d) =>
+        d.requisitions
+          .map((r) =>
+            [r.jr, formatThaiDate(r.requestedOn), REQUISITION_STATUS_LABEL[r.status], r.linked ? "" : "หลุดจากอัตรา"]
+              .filter(Boolean)
+              .join(" · "),
+          )
+          .join(" | "),
+    },
+  ];
+  const vehicleColumns: XlsxColumn<DriverExportSheetRow>[] = [
     { header: "เลขรถ", width: 10, kind: "code", value: (d) => d.vehicle?.code || (d.siteKey === "latkrabang" ? d.vehicleRef : "") },
     { header: "ทะเบียนรถ", width: 14, kind: "code", value: (d) => d.vehicle?.plateNo || (d.siteKey === "latkrabang" ? "" : d.vehicleRef) },
     { header: "ประเภทรถ", width: 14, value: (d) => d.vehicle?.vehicleType },
     { header: "ยี่ห้อ / รุ่น", width: 18, value: (d) => [d.vehicle?.brand, d.vehicle?.model].filter(Boolean).join(" ") },
   ];
   /* ลูกค้า/แพล้นท์ล่าสุดในทะเบียน — แท็บพ้นสภาพก็ส่งออกด้วย ต่อจากสาขา (Bew 10 พ.ย. 2569) */
-  const placeColumns: XlsxColumn<DriverExportRow>[] = [
+  const placeColumns: XlsxColumn<DriverExportSheetRow>[] = [
     { header: "ลูกค้า", width: 16, value: (d) => d.customer },
     { header: "แพล้นท์", width: 18, value: (d) => d.plant },
   ];
   /* ปี-เดือน + วันที่พ้นสภาพ ต่อจากชื่อ — ชุดเดียวกับตารางแท็บพ้นสภาพ (Bew 10 พ.ย. 2569) */
-  const exitColumns: XlsxColumn<DriverExportRow>[] = [
+  const exitColumns: XlsxColumn<DriverExportSheetRow>[] = [
     /* วันที่จริง (วันที่ 1 ของเดือน) แสดง `2569-11` — Excel เรียง/กรองแบบวันที่ได้ */
     {
       header: "ปี-เดือนที่พ้นสภาพ",
@@ -455,7 +481,7 @@ async function driverSheet(
     },
     { header: "วันที่พ้นสภาพ", width: 13, kind: "date", value: (d) => date(d.resignation?.dateISO ?? "") },
   ];
-  const resignColumns: XlsxColumn<DriverExportRow>[] = [
+  const resignColumns: XlsxColumn<DriverExportSheetRow>[] = [
     { header: "หมวดเหตุผล", width: 18, value: (d) => d.resignation?.categoryLabel },
     { header: "เหตุผลที่พ้นสภาพ", width: 28, value: (d) => d.resignation?.reasonLabel },
     { header: "ประเภทการออก", width: 12, kind: "status", value: (d) => d.resignation?.exitType },
@@ -464,7 +490,7 @@ async function driverSheet(
     { header: "บันทึกพ้นสภาพโดย", width: 14, value: () => "ระบบ" },
   ];
 
-  const columns: XlsxColumn<DriverExportRow>[] = [
+  const columns: XlsxColumn<DriverExportSheetRow>[] = [
     { header: "รหัสพนักงาน", width: 12, kind: "code", value: (d) => d.drivercode },
     { header: "ชื่อ - นามสกุล", width: 28, value: (d) => d.name },
     ...(resigned ? exitColumns : []),
@@ -478,6 +504,7 @@ async function driverSheet(
     { header: "ประเภท", width: 13, kind: "status", value: (d) => d.ownerTypeLabel },
     { header: "รหัสประเภท", width: 10, kind: "code", value: (d) => d.ownerType },
     ...(resigned ? [] : [...vehicleColumns, ...placeColumns]),
+    ...jrColumns,
     { header: "วันเริ่มงาน", width: 13, kind: "date", value: (d) => date(d.startDateISO) },
     {
       header: "อายุงาน",
@@ -1073,7 +1100,7 @@ export function DriverRegistryView({
   /** ส่งออก Excel — เหมือนกันทั้งเมนูเต็ม (แก้ได้) และปุ่มส่งออกอย่างเดียว (อ่านอย่างเดียว) */
   const tabName = employment === "moved" ? "ย้ายไปรถร่วม-พจส" : resignedTab ? "พ้นสภาพ" : "ปัจจุบัน";
   const tabTitle = employment === "moved" ? "ย้ายไปรถร่วม / พจส." : resignedTab ? "พ้นสภาพแล้ว" : "พนักงานปัจจุบัน";
-  const exportProps: XlsxExportProps<DriverExportRow> = {
+  const exportProps: XlsxExportProps<DriverExportSheetRow> = {
     name: `ทะเบียน-พจส-${tabName}`,
     count: results.length,
     build: async () => ({
