@@ -9,6 +9,7 @@ import {
   updateDriverProfile,
 } from "@/app/recruitment/_lib/drivers/registry";
 import { toDriverDto } from "@/app/recruitment/_lib/drivers/api";
+import { primaryRequisition } from "@/app/recruitment/_lib/drivers/types";
 import {
   getDriverOnboarding,
   getDriversRequisitionHistory,
@@ -54,7 +55,7 @@ export async function GET(
       getDriverOnboarding(drivercode).catch(() => null),
       getDriversRequisitionHistory([drivercode]).catch(() => new Map()),
     ]);
-    const res = ok(toDriverDto(driver, onboarding, history.get(driver.drivercode) ?? []));
+    const res = ok(toDriverDto(driver, onboarding, primaryRequisition(history.get(driver.drivercode) ?? [])));
     res.headers.set("Cache-Control", "private, no-store");
     return res;
   } catch (err) {

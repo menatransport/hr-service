@@ -63,7 +63,6 @@ import {
   isProbation,
   licenseState,
   primaryPhone,
-  primaryRequisition,
   THAI_MONTHS_SHORT,
   workStatusFullLabel,
   workStatusTone,
@@ -435,9 +434,8 @@ async function driverSheet(
   );
   const date = (iso: string) => xlsxDate(iso);
   const license = (d: DriverExportSheetRow) => licenseState(d.licenseDaysLeft);
-  /* JR ที่เคยใช้ รวมใบยกเลิก — เลข/วันแจ้งของใบหลัก + รายการทุกใบ (Bew 2 ธ.ค. 2569) */
-  /* `?? []` — backend รุ่นก่อน 2 ธ.ค. 2569 ยังไม่ส่ง `requisitions` */
-  const jr = (d: DriverExportSheetRow) => primaryRequisition(d.requisitions ?? []);
+  /* JR หลัก — ใบใช้งาน → ใบล่าสุดที่เคยใช้ รวมใบยกเลิก (Bew 2 ธ.ค. 2569) · `?? null` = backend รุ่นเก่ายังไม่ส่ง */
+  const jr = (d: DriverExportSheetRow) => d.requisition ?? null;
   const jrColumns: XlsxColumn<DriverExportSheetRow>[] = [
     {
       header: "เลข JR",
@@ -448,16 +446,14 @@ async function driverSheet(
     },
     { header: "วันที่แจ้งสรรหา", width: 13, kind: "date", value: (d) => date(jr(d)?.requestedOn ?? "") },
     {
-      header: "JR ที่เคยใช้ทั้งหมด",
-      width: 40,
-      value: (d) =>
-        (d.requisitions ?? [])
-          .map((r) =>
-            [r.jr, formatThaiDate(r.requestedOn), REQUISITION_STATUS_LABEL[r.status], r.linked ? "" : "หลุดจากอัตรา"]
-              .filter(Boolean)
-              .join(" · "),
-          )
-          .join(" | "),
+      header: "สถานะ JR",
+      width: 15,
+      kind: "status",
+      value: (d) => {
+        const r = jr(d);
+        return r ? REQUISITION_STATUS_LABEL[r.status] : "";
+      },
+      tone: (d) => (jr(d)?.status === "cancelled" ? "warn" : null),
     },
   ];
   const vehicleColumns: XlsxColumn<DriverExportSheetRow>[] = [

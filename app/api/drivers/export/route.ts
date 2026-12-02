@@ -4,6 +4,7 @@ import { badRequest, fail, ok, unauthorized } from "@/app/api/_lib/respond";
 import { readSessionUser } from "@/lib/auth/session";
 import { canSeeResignedPhone } from "@/lib/auth/resigned-phone-access";
 import { getDriversForExport, type DriverExportSheetRow } from "@/app/recruitment/_lib/drivers/registry";
+import { primaryRequisition } from "@/app/recruitment/_lib/drivers/types";
 import { getDriversRequisitionHistory } from "@/app/recruitment/_lib/requisitions/onboarding-store";
 
 /**
@@ -17,8 +18,8 @@ import { getDriversRequisitionHistory } from "@/app/recruitment/_lib/requisition
  * · พ้นสภาพแล้ว = ข้อมูลส่วนบุคคลถูกล้างตามกติกาเดียวกับหน้าประวัติ (`getDriversForExport()`) ยกเว้นเบอร์โทรหลัก
  *   — ไฟล์แท็บพ้นสภาพมีคอลัมน์เบอร์โทร (Bew 17 พ.ย. 2569) · **ได้เบอร์เฉพาะคนใน `canSeeResignedPhone()`**
  *   คนอื่นช่องเบอร์ว่าง (ณรงค์กรณ์ 17 พ.ย. 2569)
- * · แต่ละแถวมี `requisitions` = JR ที่เคยใช้ รวมใบยกเลิก (คอลัมน์ เลข JR / วันที่แจ้งสรรหา · Bew 2 ธ.ค. 2569)
- *   อ่านไม่ได้ = `[]` ไม่ล้มทั้งไฟล์
+ * · แต่ละแถวมี `requisition` = JR หลัก (ใบใช้งาน → ใบล่าสุดที่เคยใช้ รวมใบยกเลิก) สำหรับคอลัมน์
+ *   เลข JR / วันที่แจ้งสรรหา / สถานะ JR (Bew 2 ธ.ค. 2569) · ไม่เคยมีหรืออ่านไม่ได้ = `null` ไม่ล้มทั้งไฟล์
  */
 
 export const runtime = "nodejs";
@@ -41,7 +42,9 @@ export async function POST(request: NextRequest) {
       getDriversRequisitionHistory(codes).catch(() => new Map()),
     ]);
     return ok(
-      rows.map((d): DriverExportSheetRow => ({ ...d, requisitions: history.get(d.drivercode) ?? [] })),
+      rows.map(
+        (d): DriverExportSheetRow => ({ ...d, requisition: primaryRequisition(history.get(d.drivercode) ?? []) }),
+      ),
     );
   } catch (err) {
     return fail(err);

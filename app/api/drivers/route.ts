@@ -10,6 +10,7 @@ import {
   type ManualDriverInput,
 } from "@/app/recruitment/_lib/drivers/registry";
 import { toDriverListItemDto } from "@/app/recruitment/_lib/drivers/api";
+import { primaryRequisition } from "@/app/recruitment/_lib/drivers/types";
 import {
   getDriversOnboarding,
   getDriversRequisitionHistory,
@@ -22,7 +23,7 @@ import { registryWriteDenied } from "@/app/api/drivers/_lib/guard";
  * `?year=2026` ทั้งปี · `?year=2569&month=10` หรือ `?month=2026-10` รายเดือน (ดู `readPeriod()`)
  * แต่ละแถวรูปเดียวกับ `GET /api/drivers/{drivercode}` ไม่มี `documents` · พ้นสภาพแล้วข้อมูลส่วนบุคคลเป็น `null`
  * · `mainStatus` + `recruitment` (วันแจ้งสรรหา/เริ่มฝึก/รับรถ) จากคำขอสรรหาที่ผูกรหัส (`getDriversOnboarding()`)
- * · `recruitmentHistory` = JR ทุกใบที่เคยใช้ รวมใบยกเลิก (`getDriversRequisitionHistory()`)
+ * · ไม่มีใบที่ใช้งานอยู่ → `recruitment` = ใบล่าสุดที่เคยใช้ รวมใบยกเลิก (`getDriversRequisitionHistory()`)
  *
  * **บังคับล็อกอินเอง** — `proxy.ts` ปล่อย `GET` ผ่าน และเส้นนี้มีข้อมูลส่วนบุคคลทั้งทะเบียน
  */
@@ -43,7 +44,11 @@ export async function GET(request: NextRequest) {
 
     const res = ok(
       rows.map((d) =>
-        toDriverListItemDto(d, onboarding.get(d.drivercode) ?? null, history.get(d.drivercode) ?? []),
+        toDriverListItemDto(
+          d,
+          onboarding.get(d.drivercode) ?? null,
+          primaryRequisition(history.get(d.drivercode) ?? []),
+        ),
       ),
     );
     res.headers.set("Cache-Control", "private, no-store");

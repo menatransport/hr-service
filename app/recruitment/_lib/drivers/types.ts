@@ -1363,7 +1363,7 @@ export interface DriverPick {
 
 /**
  * คำขอสรรหา (JR) ที่เคยผูกรหัสนี้ — **รวมใบที่ยกเลิกแล้ว** และอัตราที่คนนี้หลุดออกไป (เปิดรับใหม่ให้คนอื่น)
- * · Excel ทะเบียน + `recruitmentHistory` ของ `GET /api/drivers` อ่านจากนี่ (Bew 2 ธ.ค. 2569)
+ * · ใช้หา JR หลัก (`primaryRequisition()`) ให้ Excel ทะเบียน และ `recruitment` ของ `GET /api/drivers` เมื่อไม่มีใบใช้งาน (Bew 2 ธ.ค. 2569)
  * · `linked` = ใบนั้นยังผูกรหัสนี้อยู่ · `false` = คนนี้ถูกย้ายไป `pastOnboarding` แล้ว
  */
 export interface DriverRequisitionRef {

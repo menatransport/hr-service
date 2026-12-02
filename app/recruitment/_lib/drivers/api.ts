@@ -61,12 +61,18 @@ export interface DriverDto {
     /** เศษวันหลังหักเดือนเต็ม — คู่กับ `tenureMonths` เป็น “x เดือน y วัน” แบบไฟล์ Excel */
     tenureDays: number | null;
   };
-  /** จากคำขอสรรหาที่ผูกรหัสนี้ (หน้าติดตามพนักงานใหม่) · `null` = ไม่ได้มาจากคำขอสรรหา */
+  /**
+   * JR ของคนนี้ — ใบที่ยังใช้งานอยู่ · ไม่มี = ใบล่าสุดที่เคยผูกรหัสนี้ **รวมใบยกเลิก/หลุดจากอัตรา** (Bew 2 ธ.ค. 2569)
+   * · `null` = ไม่เคยมีคำขอสรรหา · วันฝึก/รับรถมาจากใบที่ใช้งานอยู่เท่านั้น (ใบยกเลิก = `null`)
+   */
   recruitment: {
     jr: string;
     requisitionId: string;
     /** วันที่แจ้งสรรหา */
     requestedOn: string | null;
+    /** สถานะของใบ — `cancelled` = ยกเลิกแล้ว */
+    status: RequisitionStatus;
+    statusLabel: string;
     /** วันเริ่มฝึกงาน — RC กรอก → วันปิดอัตรา → วันแรกที่ ATMS ลง `ฝ` */
     trainingStartOn: string | null;
     /** วันที่ RC ลง `ร` (รอรับรถ) รอบล่าสุด */
@@ -74,18 +80,6 @@ export interface DriverDto {
     /** วันที่รับรถแล้ว (KA บันทึก) */
     handoverOn: string | null;
   } | null;
-  /**
-   * JR ทุกใบที่เคยผูกรหัสนี้ **รวมใบยกเลิก** เรียงวันแจ้งสรรหาเก่า → ใหม่ · ไม่เคยมี = `[]`
-   * · `linked: false` = คนนี้หลุดจากอัตรานั้นแล้ว (อัตราเปิดรับใหม่ให้คนอื่น)
-   */
-  recruitmentHistory: {
-    jr: string;
-    requisitionId: string;
-    requestedOn: string | null;
-    status: RequisitionStatus;
-    statusLabel: string;
-    linked: boolean;
-  }[];
   contact: {
     phone: string | null;
     phoneAlt: string | null;
@@ -164,7 +158,8 @@ function vehicleOf(d: DriverProfileRecord): DriverDto["vehicle"] {
 export function toDriverDto(
   d: DriverProfileRecord,
   onboarding: OnboardingRecord | null = null,
-  history: readonly DriverRequisitionRef[] = [],
+  /** ใบล่าสุดที่เคยใช้ (`primaryRequisition()`) — ใช้เมื่อไม่มีใบที่ใช้งานอยู่ */
+  lastRequisition: DriverRequisitionRef | null = null,
 ): DriverDto {
   const code = encodeURIComponent(d.drivercode);
   const hidden = d.personalHidden;
@@ -193,19 +188,24 @@ export function toDriverDto(
           jr: onboarding.code,
           requisitionId: onboarding.id,
           requestedOn: orNull(onboarding.requestedOn),
+          status: onboarding.status,
+          statusLabel: REQUISITION_STATUS_LABEL[onboarding.status] ?? onboarding.status,
           trainingStartOn: orNull(trainingStart(onboarding)),
           handoverMarkedOn: orNull(onboarding.handoverMarkedOn),
           handoverOn: orNull(val(onboarding.onboarding, "handover", "handoverOn")),
         }
-      : null,
-    recruitmentHistory: history.map((r) => ({
-      jr: r.jr,
-      requisitionId: r.requisitionId,
-      requestedOn: orNull(r.requestedOn),
-      status: r.status,
-      statusLabel: REQUISITION_STATUS_LABEL[r.status] ?? r.status,
-      linked: r.linked,
-    })),
+      : lastRequisition
+        ? {
+            jr: lastRequisition.jr,
+            requisitionId: lastRequisition.requisitionId,
+            requestedOn: orNull(lastRequisition.requestedOn),
+            status: lastRequisition.status,
+            statusLabel: REQUISITION_STATUS_LABEL[lastRequisition.status] ?? lastRequisition.status,
+            trainingStartOn: null,
+            handoverMarkedOn: null,
+            handoverOn: null,
+          }
+        : null,
     contact: hidden
       ? null
       : {
@@ -277,9 +277,9 @@ export type DriverListItemDto = Omit<DriverDto, "documents"> & {
 export function toDriverListItemDto(
   d: DriverExportRow,
   onboarding: OnboardingRecord | null = null,
-  history: readonly DriverRequisitionRef[] = [],
+  lastRequisition: DriverRequisitionRef | null = null,
 ): DriverListItemDto {
-  const { documents, ...item } = toDriverDto(d, onboarding, history);
+  const { documents, ...item } = toDriverDto(d, onboarding, lastRequisition);
   void documents;
   return {
     ...item,
