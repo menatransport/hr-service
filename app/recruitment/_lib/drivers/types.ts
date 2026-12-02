@@ -1377,5 +1377,7 @@ export interface DriverRequisitionRef {
 
 /** JR หลักของคน — ใบล่าสุดที่ยังผูกอยู่และไม่ยกเลิก · ไม่มี = ใบล่าสุดที่เคยใช้ (`refs` เรียงวันแจ้งเก่า → ใหม่) */
 export function primaryRequisition(refs: readonly DriverRequisitionRef[]): DriverRequisitionRef | null {
-  return refs.findLast((r) => r.linked && r.status !== "cancelled") ?? refs.at(-1) ?? null;
+  /* ไม่ใช้ `findLast` — backend (mena-backend-services) คอมไพล์ด้วย lib เก่ากว่า ES2023 */
+  for (let i = refs.length - 1; i >= 0; i--) if (refs[i].linked && refs[i].status !== "cancelled") return refs[i];
+  return refs.at(-1) ?? null;
 }

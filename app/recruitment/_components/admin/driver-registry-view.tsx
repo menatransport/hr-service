@@ -436,7 +436,8 @@ async function driverSheet(
   const date = (iso: string) => xlsxDate(iso);
   const license = (d: DriverExportSheetRow) => licenseState(d.licenseDaysLeft);
   /* JR ที่เคยใช้ รวมใบยกเลิก — เลข/วันแจ้งของใบหลัก + รายการทุกใบ (Bew 2 ธ.ค. 2569) */
-  const jr = (d: DriverExportSheetRow) => primaryRequisition(d.requisitions);
+  /* `?? []` — backend รุ่นก่อน 2 ธ.ค. 2569 ยังไม่ส่ง `requisitions` */
+  const jr = (d: DriverExportSheetRow) => primaryRequisition(d.requisitions ?? []);
   const jrColumns: XlsxColumn<DriverExportSheetRow>[] = [
     {
       header: "เลข JR",
@@ -450,7 +451,7 @@ async function driverSheet(
       header: "JR ที่เคยใช้ทั้งหมด",
       width: 40,
       value: (d) =>
-        d.requisitions
+        (d.requisitions ?? [])
           .map((r) =>
             [r.jr, formatThaiDate(r.requestedOn), REQUISITION_STATUS_LABEL[r.status], r.linked ? "" : "หลุดจากอัตรา"]
               .filter(Boolean)
