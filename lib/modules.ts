@@ -2,6 +2,7 @@ import {
   BookUser,
   Bookmark,
   Building2,
+  CalendarDays,
   CarFront,
   ChartColumn,
   ClipboardList,
@@ -75,6 +76,11 @@ export interface ModuleItem {
    * เมนูที่มี `children` แตกลูกออกเป็นไอคอนแอปในหมวดนี้
    */
   section?: string;
+  /**
+   * ค่าเริ่มต้น (ทุกคน) = **ไม่เห็นเมนูนี้** — ต้องเปิดให้ฝ่าย/แผนกเองที่ `/desk/permissions`
+   * (เหมือน `ModuleAction.defaultOff`) · หน้าของเมนูต้องกันเองด้วย `canAccessMenuStrict`
+   */
+  defaultOff?: boolean;
 }
 
 export interface ModuleAction {
@@ -130,6 +136,18 @@ export const MODULES: ModuleGroup[] = [
         href: "/desk/cases",
         section: "feedback",
         icon: ClipboardList,
+      },
+      {
+        /* Bew 3 ธ.ค. 2569 — แทนเว็บ Apps Script “Admin Driver-leave” · โควต้าลาต่อลูกค้า/แพล้นท์/วัน
+           แยกสาขา ลาดกระบัง · บางปะกง · สระบุรี · เห็นเฉพาะฝ่ายยานยนต์ (เปิดที่ /desk/permissions) */
+        id: "driver-leave",
+        label: "จองวันลา พจส.",
+        desc: "โควต้าลารายวัน · อนุมัติคำขอลา แยกสาขา",
+        href: "/desk/driver-leave",
+        section: "feedback",
+        icon: CalendarDays,
+        soon: SOON,
+        defaultOff: true,
       },
       {
         id: "new-hire",

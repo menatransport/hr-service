@@ -6,12 +6,15 @@ export function StatCard({
   tone = "ink",
   hint,
   href,
+  onClick,
 }: {
   label: string;
   value: number | string;
   tone?: "ink" | "sla" | "primary";
   hint?: string;
   href?: string;
+  /** กดแล้วทำอะไรในหน้าเดียวกัน (เช่นสลับแท็บ + กรอง) — ใช้แทน `href` */
+  onClick?: () => void;
 }) {
   const valueTone =
     tone === "sla" ? "text-sla" : tone === "primary" ? "text-primary" : "text-ink";
@@ -28,6 +31,17 @@ export function StatCard({
 
   const shell =
     "elev-card flex flex-col gap-1.5 rounded-box border border-line bg-base-100 p-4";
+
+  if (onClick)
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`${shell} cursor-pointer text-left transition-colors hover:border-primary/40 hover:bg-soft/60`}
+      >
+        {body}
+      </button>
+    );
 
   if (!href) return <div className={shell}>{body}</div>;
 

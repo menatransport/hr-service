@@ -76,11 +76,11 @@ export function leafMenus(): LeafMenu[] {
 
 let defaultOff: ReadonlySet<string> | null = null;
 
-/** ค่าเริ่มต้นเมื่อไม่มีใครตั้ง — เห็น · ยกเว้นสิทธิ์ย่อยที่ `defaultOff` (เช่น `recruit-all-sites`) */
+/** ค่าเริ่มต้นเมื่อไม่มีใครตั้ง — เห็น · ยกเว้นเมนู/สิทธิ์ย่อยที่ `defaultOff` (เช่น `recruit-all-sites`, `driver-leave`) */
 export function baseDefault(menuId: string): boolean {
   defaultOff ??= new Set(
     MODULES.flatMap((g) => g.items.flatMap((i) => [i, ...(i.children ?? [])]))
-      .flatMap((i) => i.actions ?? [])
+      .flatMap((i) => [i, ...(i.actions ?? [])])
       .filter((a) => a.defaultOff)
       .map((a) => a.id),
   );
