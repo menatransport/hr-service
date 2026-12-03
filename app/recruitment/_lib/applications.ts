@@ -111,6 +111,9 @@ interface ApplicationDoc {
   /** ลูกค้า/แพล้นท์ที่สำรองไว้ — อ่านผ่าน `reserveOf()` (มีความหมายเฉพาะใบ `reserve`) */
   reserveCustomer?: string;
   reservePlant?: string;
+  /** ลูกค้า/แพล้นท์ที่ผูกไว้ก่อนจากคอลัมน์สนใจงานเขต — ใบเก่าไม่มีคีย์ อ่านผ่าน `zoneOf()` */
+  zoneCustomer?: string;
+  zonePlant?: string;
   answers: AnswerMap;
   questionSnapshot: QuestionSnapshot[];
   /** คะแนน Driver Rating ที่ฝ่ายบุคคลให้เอง — ใบเก่าไม่มีคีย์นี้ อ่านผ่าน `ratingOf()` */
@@ -240,6 +243,11 @@ function reserveOf(
     : { reserveCustomer: "", reservePlant: "" };
 }
 
+/** ลูกค้า/แพล้นท์ที่ผูกไว้ก่อน — ไม่ขึ้นกับสถานะ (ค่าอยู่ติดใบไปจนกว่าฝ่ายบุคคลจะล้าง) */
+function zoneOf(doc: Pick<ApplicationDoc, "zoneCustomer" | "zonePlant">): { zoneCustomer: string; zonePlant: string } {
+  return { zoneCustomer: doc.zoneCustomer ?? "", zonePlant: doc.zonePlant ?? "" };
+}
+
 function siteOf(doc: Pick<ApplicationDoc, "site">): RecruitSite {
   return isRecruitSite(doc.site) ? doc.site : DEFAULT_RECRUIT_SITE;
 }
@@ -258,6 +266,7 @@ function toApplication(doc: WithId<ApplicationDoc>): Application {
     exitReasonNote: exitNoteOf(doc),
     blacklist: blacklistOf(doc),
     ...reserveOf(doc),
+    ...zoneOf(doc),
     answers: doc.answers ?? {},
     questionSnapshot: doc.questionSnapshot ?? [],
     rating: ratingOf(doc),
@@ -678,6 +687,9 @@ export interface ApplicationPatch {
   /** ลูกค้าที่สำรองไว้ — บังคับเมื่อสถานะเป็น `reserve` · ลาดกระบังบังคับ `reservePlant` ด้วย */
   reserveCustomer?: unknown;
   reservePlant?: unknown;
+  /** ผูกลูกค้า/แพล้นท์ไว้ก่อน (คอลัมน์สนใจงานเขต) — `""` = ล้าง · สระบุรี+บางปะกงไม่มีแพล้นท์ */
+  zoneCustomer?: unknown;
+  zonePlant?: unknown;
 }
 
 /**
@@ -988,6 +1000,18 @@ export async function updateApplication(
   if (status === "reserve" && !reserveCustomer) throw new RecruitmentError("สำรองต้องระบุลูกค้า");
   if (status === "reserve" && site === "latkrabang" && !reservePlant)
     throw new RecruitmentError("สำรองของลาดกระบังต้องระบุแพล้นท์");
+  /* ผูกลูกค้า/แพล้นท์ไว้ก่อน (Bew 3 ธ.ค. 2569) — ไม่บังคับ ไม่ผูก JR · แพล้นท์มีเฉพาะลาดกระบัง · ไม่มีลูกค้า = ไม่มีแพล้นท์ */
+  const zoneBefore = zoneOf(found);
+  const zoneCustomer =
+    patch.zoneCustomer === undefined ? zoneBefore.zoneCustomer : text(patch.zoneCustomer, RESERVE_TEXT_MAX);
+  const zonePlant =
+    !zoneCustomer || site !== "latkrabang"
+      ? ""
+      : patch.zonePlant === undefined
+        ? zoneBefore.zonePlant
+        : text(patch.zonePlant, RESERVE_TEXT_MAX);
+  const zoneChanged = zoneCustomer !== zoneBefore.zoneCustomer || zonePlant !== zoneBefore.zonePlant;
+
   const reserveChanged =
     status === "reserve" &&
     (reserveCustomer !== reserveOf(found).reserveCustomer || reservePlant !== reserveOf(found).reservePlant);
@@ -1056,6 +1080,7 @@ export async function updateApplication(
     filesChanged ? "ปรับไฟล์เอกสารแนบ" : "",
     site !== siteOf(found) ? `ย้ายสาขา → ${recruitSiteLabel(site)}` : "",
     reserveChanged ? `สำรอง · ${[reserveCustomer, reservePlant].filter(Boolean).join(" · ")}` : "",
+    zoneChanged ? (zoneCustomer ? `ผูกงานเขต · ${[zoneCustomer, zonePlant].filter(Boolean).join(" · ")}` : "ล้างงานเขตที่ผูกไว้") : "",
     ratingEdit?.changed ? `ประเมิน Driver Rating · ${ratingEdit.changed} ข้อ` : "",
     /* ขึ้น/ถอด Blacklist คือการตัดสินเรื่องตัวคน ต้องมีร่องรอยว่าใครทำเมื่อไหร่ */
     blacklist !== wasBlacklisted
@@ -1089,6 +1114,8 @@ export async function updateApplication(
         blacklist,
         reserveCustomer,
         reservePlant,
+        zoneCustomer,
+        zonePlant,
         updatedAt: now,
         ...(site !== siteOf(found) ? { site } : {}),
         ...(edit ? { answers, fullName, phone } : {}),
@@ -1116,6 +1143,8 @@ export async function updateApplication(
     blacklist,
     reserveCustomer,
     reservePlant,
+    zoneCustomer,
+    zonePlant,
     site,
     answers,
     fullName,
@@ -1207,6 +1236,8 @@ const SUMMARY_FIELDS = {
   blacklist: 1,
   reserveCustomer: 1,
   reservePlant: 1,
+  zoneCustomer: 1,
+  zonePlant: 1,
   erasedAt: 1,
   createdAt: 1,
   updatedAt: 1,
@@ -1296,6 +1327,7 @@ export async function listApplications(range?: { gte: string; lt: string }): Pro
       exitReasonNote: exitNoteOf(doc),
       blacklist: blacklistOf(doc),
       ...reserveOf(doc),
+      ...zoneOf(doc),
       rating: summarizeRating({
         questionSnapshot: doc.questionSnapshot,
         answers: doc.answers ?? {},

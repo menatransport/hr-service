@@ -27,6 +27,7 @@ import {
   PhoneCell,
   ReasonCell,
   StatusCell,
+  ZoneCell,
   type CellPatch,
 } from "@/app/recruitment/_components/admin/candidate-cells";
 import {
@@ -383,7 +384,7 @@ const COLUMNS = [
     width: "min-w-[130px]",
     asc: "ก → ฮ",
     desc: "ฮ → ก",
-    text: (a: Row) => a.workZone || "—",
+    text: (a: Row) => [a.zoneCustomer, a.zonePlant, a.workZone].filter(Boolean).join(" · ") || "—",
   },
   {
     id: "readyToStart",
@@ -625,6 +626,8 @@ function candidateXlsxColumns(
       ? []
       : ([
           { header: "สนใจงานเขต", width: 18, value: (a) => a.workZone },
+          { header: "ลูกค้า (ผูกเขต)", width: 16, value: (a) => a.zoneCustomer },
+          { header: "แพล้นท์ (ผูกเขต)", width: 16, value: (a) => a.zonePlant },
           {
             header: "ความพร้อมเริ่มงาน",
             width: 16,
@@ -1095,7 +1098,7 @@ export function CandidatesView({
       if (monthFilter && bangkokMonth(a.cancelledAt) !== monthFilter) return false;
       if (needle) {
         const rq = rqByApplication.get(a.id);
-        const hay = [a.fullName, a.nickname, a.ref, a.phone, a.contactOwner, a.licenseType, a.jrCode, a.exitDrivercode, a.reserveCustomer, a.reservePlant, rq?.drivercode, rq?.plant, rq?.trainer?.name, rq?.vehicle?.code, rq?.vehicle?.plateNo];
+        const hay = [a.fullName, a.nickname, a.ref, a.phone, a.contactOwner, a.licenseType, a.jrCode, a.exitDrivercode, a.reserveCustomer, a.reservePlant, a.zoneCustomer, a.zonePlant, rq?.drivercode, rq?.plant, rq?.trainer?.name, rq?.vehicle?.code, rq?.vehicle?.plateNo];
         if (!hay.some((t) => t?.toLowerCase().includes(needle))) return false;
       }
       return columns.every((column) => {
@@ -1188,6 +1191,7 @@ export function CandidatesView({
               ...("blacklist" in patch ? { blacklist: patch.blacklist! } : {}),
               ...("reserveCustomer" in patch ? { reserveCustomer: patch.reserveCustomer! } : {}),
               ...("reservePlant" in patch ? { reservePlant: patch.reservePlant! } : {}),
+              ...("zoneCustomer" in patch ? { zoneCustomer: patch.zoneCustomer!, zonePlant: patch.zonePlant ?? "" } : {}),
               ...("contactOwner" in patch
                 ? { contactOwner: patch.contactOwner! }
                 : {}),
@@ -1220,6 +1224,8 @@ export function CandidatesView({
                 blacklist: next.blacklist,
                 reserveCustomer: next.reserveCustomer,
                 reservePlant: next.reservePlant,
+                zoneCustomer: next.zoneCustomer ?? "",
+                zonePlant: next.zonePlant ?? "",
                 cancelledAt: next.status !== "cancelled" ? "" : a.status === "cancelled" ? a.cancelledAt : next.updatedAt,
                 updatedAt: next.updatedAt,
                 /* แก้คำตอบในใบแล้วชื่อ เบอร์ เขต และวันพร้อมเริ่มงานในแถวเปลี่ยนตาม
@@ -1730,7 +1736,16 @@ export function CandidatesView({
                       </td>
                     );
                   case "workZone":
-                    return <td className="px-3 py-2 whitespace-nowrap">{a.workZone || "—"}</td>;
+                    /* รอการติดต่อ/นัดสัมภาษณ์ = ผูกลูกค้า/แพล้นท์ไว้ก่อนได้ (Bew 3 ธ.ค. 2569) · แท็บอื่นอ่านอย่างเดียว */
+                    return showPending ? (
+                      <td className="px-2 py-1.5">
+                        <ZoneCell {...cell} site={site ?? a.site} />
+                      </td>
+                    ) : (
+                      <td className="px-3 py-2 whitespace-nowrap">
+                        {[a.zoneCustomer, a.zonePlant, a.workZone].filter(Boolean).join(" · ") || "—"}
+                      </td>
+                    );
                   case "age":
                     return (
                       <td className="px-3 py-2 whitespace-nowrap tabular-nums">

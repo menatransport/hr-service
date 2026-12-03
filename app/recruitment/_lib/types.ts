@@ -638,6 +638,12 @@ export interface Application {
    */
   reserveCustomer: string;
   reservePlant: string;
+  /**
+   * ลูกค้า/แพล้นท์ที่ผูกไว้ก่อนจากคอลัมน์ “สนใจงานเขต” (Bew 3 ธ.ค. 2569) — ฝ่ายบุคคลเลือกเองตอนรอการติดต่อ/นัดสัมภาษณ์
+   * · ไม่แตะคำตอบ `work_zone` ของผู้สมัคร · ไม่ผูก JR · ลาดกระบังมีแพล้นท์ สระบุรี+บางปะกงมีแค่ลูกค้า · ว่าง = ยังไม่ผูก
+   */
+  zoneCustomer: string;
+  zonePlant: string;
   answers: AnswerMap;
   questionSnapshot: QuestionSnapshot[];
   /** คะแนน Driver Rating ที่ฝ่ายบุคคลให้จากการสัมภาษณ์ (ดู `RatingRecord`) */
@@ -695,6 +701,9 @@ export interface ApplicationSummary {
   /** ลูกค้า/แพล้นท์ที่สำรองไว้ (ดู `Application.reserveCustomer`) */
   reserveCustomer: string;
   reservePlant: string;
+  /** ลูกค้า/แพล้นท์ที่ผูกไว้ก่อน (ดู `Application.zoneCustomer`) */
+  zoneCustomer: string;
+  zonePlant: string;
   /** สรุป Driver Rating — ปุ่มดาวในคอลัมน์จัดการอ่านจากนี่ */
   rating: RatingSummary;
   fileCount: number;

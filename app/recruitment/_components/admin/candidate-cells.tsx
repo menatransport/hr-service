@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Popover as RPopover } from "radix-ui";
 import { DayPicker } from "react-day-picker";
 import {
@@ -12,6 +12,7 @@ import {
   CircleSlash,
   Copy,
   Loader2,
+  MapPin,
   UserRound,
   UserRoundX,
 } from "lucide-react";
@@ -30,8 +31,9 @@ import {
 } from "@/components/ui/field";
 import { todayInBangkok } from "@/lib/record-case-flow";
 import { ModalShell } from "@/components/ui/modal-shell";
-import { ReservePrompt } from "@/app/recruitment/_components/admin/reserve-prompt";
-import type { RecruitSite } from "@/app/recruitment/_lib/sites";
+import { ReservePrompt, loadOptions } from "@/app/recruitment/_components/admin/reserve-prompt";
+import { RECRUIT_SITE_BRANCHES, type RecruitSite } from "@/app/recruitment/_lib/sites";
+import type { RequisitionOptions } from "@/app/recruitment/_lib/requisitions/options";
 import { daysUntil, formatPhone, thaiDate } from "@/app/recruitment/_lib/form";
 import { CANCEL_REASONS, type CancelReason } from "@/app/recruitment/_lib/requisitions/types";
 import {
@@ -39,6 +41,7 @@ import {
   EXIT_REASON_NOTE_MAX,
   OTHER_EXIT_REASON,
   RESERVE_FROM,
+  RESERVE_TEXT_MAX,
   STATUS_LABEL,
   TRAINEE_EXITS,
   exitReasonText,
@@ -73,6 +76,9 @@ export type CellPatch = {
   /** สำรอง — ลูกค้า (+ แพล้นท์ของลาดกระบัง) จากกล่อง `ReservePrompt` */
   reserveCustomer?: string;
   reservePlant?: string;
+  /** ผูกลูกค้า/แพล้นท์ไว้ก่อน — คอลัมน์สนใจงานเขต (`ZoneCell`) · `""` = ล้าง */
+  zoneCustomer?: string;
+  zonePlant?: string;
   /** ยกเลิกใบที่ผูก JR + เลือก “ยกเลิก JR ด้วย” — ไม่ส่ง = คืน JR กลับไปสรรหา */
   requisitionCancelReason?: CancelReason;
   /** ยกเลิกคนฝึกงานด้วยข้อ “ฝึก 1-2 วันออก” — ดู `exitTrainee()` */
@@ -823,6 +829,143 @@ export function BlacklistHitBadge({ hit }: { hit: BlacklistHit | null }) {
 }
 
 /* ───────────────────────────────────────────────────────── ผู้ติดต่อกลับ */
+
+/**
+ * สนใจงานเขต (Bew 3 ธ.ค. 2569) — แท็บรอการติดต่อ/นัดสัมภาษณ์ กดช่องแล้วค้น + คลิกเดียวผูกลูกค้า/แพล้นท์ไว้ก่อน (ไม่มีกล่องยืนยัน)
+ * · ลาดกระบัง = คู่ แพล้นท์ · ลูกค้า จากรถในทะเบียนสาขา · สระบุรี+บางปะกง = ลูกค้าอย่างเดียว · ไม่เจอ = ใช้คำที่พิมพ์เป็นลูกค้า
+ * · บรรทัดล่างเป็นคำตอบเดิมของผู้สมัคร (ไม่ถูกแก้)
+ */
+export function ZoneCell({ candidate, onPatch, locked, site }: CellProps & { site: RecruitSite }) {
+  const [saving, setSaving] = useState(false);
+  const bound = [candidate.zonePlant, candidate.zoneCustomer].filter(Boolean).join(" · ");
+
+  async function pick(zoneCustomer: string, zonePlant: string, close: () => void) {
+    close();
+    if (zoneCustomer === candidate.zoneCustomer && zonePlant === candidate.zonePlant) return;
+    setSaving(true);
+    await onPatch({ zoneCustomer, zonePlant });
+    setSaving(false);
+  }
+
+  return (
+    <CellPopover
+      locked={locked}
+      saving={saving}
+      width="w-72"
+      trigger={
+        <span className="flex min-w-0 max-w-[200px] flex-col gap-0.5 whitespace-nowrap">
+          {bound ? (
+            <span className="flex min-w-0 items-center gap-1.5 font-medium text-ink">
+              <MapPin size={12} strokeWidth={2} aria-hidden className="flex-none text-primary" />
+              <span className="truncate">{bound}</span>
+            </span>
+          ) : null}
+          <span className={`truncate ${bound ? "text-11-5 text-mut" : ""}`}>{candidate.workZone || (bound ? "" : "—")}</span>
+        </span>
+      }
+    >
+      {(close) => <ZonePicker site={site} candidate={candidate} onPick={(c, p) => pick(c, p, close)} />}
+    </CellPopover>
+  );
+}
+
+type ZoneChoice = { customer: string; plant: string };
+
+function zoneChoices(options: RequisitionOptions, site: RecruitSite): ZoneChoice[] {
+  if (site !== "latkrabang") {
+    const names = RECRUIT_SITE_BRANCHES[site].flatMap((b) => options.branchCustomers[b] ?? []);
+    return Array.from(new Set(names)).sort((a, b) => a.localeCompare(b, "th")).map((customer) => ({ customer, plant: "" }));
+  }
+  const branch = RECRUIT_SITE_BRANCHES.latkrabang[0];
+  const seen = new Map<string, ZoneChoice>();
+  for (const v of options.vehicles) {
+    if (v.branch !== branch || !v.customer || !v.plant) continue;
+    seen.set(`${v.customer}|${v.plant}`, { customer: v.customer, plant: v.plant });
+  }
+  return [...seen.values()].sort((a, b) => a.customer.localeCompare(b.customer, "th") || a.plant.localeCompare(b.plant, "th"));
+}
+
+function ZonePicker({
+  site,
+  candidate,
+  onPick,
+}: {
+  site: RecruitSite;
+  candidate: ApplicationSummary;
+  onPick: (customer: string, plant: string) => void;
+}) {
+  const [choices, setChoices] = useState<ZoneChoice[] | null>(null);
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    loadOptions().then(
+      (o) => live && setChoices(zoneChoices(o, site)),
+      () => live && setChoices([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [site]);
+
+  const q = query.trim().toLowerCase();
+  const hits = (choices ?? []).filter((c) => !q || `${c.plant} ${c.customer}`.toLowerCase().includes(q)).slice(0, 60);
+  const typed = query.trim().slice(0, RESERVE_TEXT_MAX);
+
+  return (
+    <>
+      <input
+        autoFocus
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder={site === "latkrabang" ? "ค้นแพล้นท์ / ลูกค้า…" : "ค้นลูกค้า…"}
+        className="mb-1 rounded-field border border-line bg-base-100 px-2.5 py-1.5 text-12-5 outline-none focus:border-primary"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && hits[0]) onPick(hits[0].customer, hits[0].plant);
+        }}
+      />
+      <div className="flex max-h-64 flex-col overflow-y-auto">
+        {choices === null ? (
+          <span className="flex items-center gap-2 px-2 py-1.5 text-12 text-mut">
+            <Loader2 size={12} className="animate-spin" aria-hidden />
+            กำลังโหลด…
+          </span>
+        ) : null}
+        {hits.map((c) => (
+          <Option
+            key={`${c.customer}|${c.plant}`}
+            on={candidate.zoneCustomer === c.customer && candidate.zonePlant === c.plant}
+            onClick={() => onPick(c.customer, c.plant)}
+          >
+            {c.plant ? (
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate">{c.plant}</span>
+                <span className="truncate text-11 text-mut">{c.customer}</span>
+              </span>
+            ) : (
+              c.customer
+            )}
+          </Option>
+        ))}
+        {choices !== null && !hits.length && typed ? (
+          <Option on={false} onClick={() => onPick(typed, "")}>
+            ใช้ “{typed}” เป็นลูกค้า
+          </Option>
+        ) : null}
+        {choices !== null && !hits.length && !typed ? <span className="px-2 py-1.5 text-12 text-mut">ไม่มีรายการ</span> : null}
+      </div>
+      {candidate.zoneCustomer ? (
+        <button
+          type="button"
+          onClick={() => onPick("", "")}
+          className="mt-1 border-t border-line px-2 pt-1.5 text-left text-12 text-mut transition-colors hover:text-ink"
+        >
+          ล้างที่ผูกไว้
+        </button>
+      ) : null}
+    </>
+  );
+}
 
 export function OwnerCell({
   candidate,
