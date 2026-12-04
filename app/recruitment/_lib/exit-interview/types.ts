@@ -381,3 +381,23 @@ export interface DataLogRow {
   stage: InterviewStage;
   interview: ExitInterview | null;
 }
+
+/* ------------------------------------------------------- ซิงก์ชีต DataLog */
+
+/** ผลการดึงชีต DataLog ของ HR ส่วนกลาง (`sheet-sync.ts` · `POST /api/drivers/exit-interviews/sheet-sync`) */
+export interface SheetSyncResult {
+  at: string;
+  /** แถวในชีตที่มีรหัส */
+  rows: number;
+  created: number;
+  updated: number;
+  /** แถวที่บันทึกในระบบแล้ว ได้ช่องว่างเติมจากชีต */
+  filled: number;
+  /** รหัสสาเหตุในทะเบียนที่เปลี่ยนตามชีต */
+  codes: number;
+  skipped: { notFound: number; notResigned: number; noCode: number; unknownCode: string[] };
+  /** อ่านชีตไม่ได้ (สิทธิ์/ยังไม่ตั้ง key) — หน้าจอโชว์เป็นหมายเหตุ ไม่ล้มทั้งหน้า */
+  error?: string;
+  /** ผลจากรอบก่อน (ยังไม่ครบเวลา `MIN_GAP_MS`) */
+  cached?: boolean;
+}

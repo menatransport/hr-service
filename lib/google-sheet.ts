@@ -13,6 +13,13 @@ export const HR_GOOGLE_SHEET_URL =
 export const DRIVER_CODE_SHEET_URL =
   "https://docs.google.com/spreadsheets/d/18ZmlWG9fgiNvY1kF_EkFNlp68upX4xe_8LpMiMm_pF0";
 
+/**
+ * ชีต Exit Interview ของ HR ส่วนกลาง (“Reason Code_Final” แท็บ DataLog) — **ไม่ได้เปิดแชร์สาธารณะ**
+ * อ่านผ่าน service account (`lib/google-sheets-api.ts`) ตอนเปิดแท็บพ้นสภาพของทะเบียน
+ */
+export const EXIT_DATALOG_SHEET_ID = "12kbcr87xlHwOsKeT4kiIKPpzdPG1B6q4gWyF-X8QfCk";
+export const EXIT_DATALOG_SHEET_URL = `https://docs.google.com/spreadsheets/d/${EXIT_DATALOG_SHEET_ID}/edit?gid=1690266523`;
+
 /** id ของชีตจากลิงก์ `docs.google.com/spreadsheets/d/<id>/…` — ไม่ใช่ลิงก์ชีต = `null` */
 export function googleSheetId(input: string): string | null {
   return /docs\.google\.com\/spreadsheets\/d\/([\w-]{20,})/.exec(input)?.[1] ?? null;

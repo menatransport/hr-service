@@ -21,12 +21,14 @@ import { ResignDocumentsButton } from "@/app/recruitment/_components/admin/resig
 import { ExitInterviewDrawer } from "@/app/recruitment/_components/admin/exit-interview-drawer";
 import {
   DataLogExportButton,
+  DataLogSyncButton,
   ExitInterviewAction,
   ExitInterviewContext,
   ExitReasonCell,
   ExitStageCell,
   interviewCounts,
   stageOfRow,
+  useDataLogSync,
   useInterviewSummary,
 } from "@/app/recruitment/_components/admin/exit-interview-panel";
 import { EXIT_INTERVIEW_MENU, type InterviewStage } from "@/app/recruitment/_lib/exit-interview/types";
@@ -682,7 +684,14 @@ export function DriverRegistryView({
 
   /* Exit Interview — สิทธิ์ย่อย `exit-interview` (ค่าเริ่มต้นไม่เห็น) · สถานะโหลดเฉพาะตอนเปิดแท็บพ้นสภาพ */
   const canInterview = useCanSee(EXIT_INTERVIEW_MENU);
-  const { summary: interviewSummary } = useInterviewSummary(resignedTab && canInterview, registry);
+  const { summary: interviewSummary, reload: reloadInterviews } = useInterviewSummary(resignedTab && canInterview, registry);
+  /* ชีต DataLog ของ HR ส่วนกลาง — ดึงมาเสริมทุกครั้งที่เปิดแท็บ ได้ข้อมูลใหม่ = โหลดรายชื่อ (รหัสสาเหตุ) + สถานะใหม่เงียบ ๆ */
+  const dataLogSync = useDataLogSync(resignedTab && canInterview, () => {
+    reloadInterviews();
+    requestJson<DriverListRecord[]>("/api/drivers/resigned", {}, "โหลดรายชื่อพ้นสภาพไม่สำเร็จ")
+      .then((rows) => setResigned({ of: registry, rows }))
+      .catch(() => {});
+  });
   const [interviewOf, setInterviewOf] = useState<string | null>(null);
   const [stageFilter, setStageFilter] = useState<InterviewStage[]>([]);
   /** คอลัมน์/ปุ่ม Exit Interview — แท็บพ้นสภาพ + มีสิทธิ์ (ชุดคอลัมน์ตามแท็บ ไม่ใช่ตามคน) */
@@ -1278,6 +1287,7 @@ export function DriverRegistryView({
             {/* ปุ่ม Excel = ส่งออกอย่างเดียว — เอานำเข้า/Sync จาก Excel ออกไปก่อน (Bew 10 พ.ย. 2569)
                 · กล่อง `DriverPasteDialog` / `DriverExcelSyncDialog` ยังเก็บไว้ ใส่กลับได้ */}
             <XlsxExportButton {...exportProps} />
+            {resignedTab && canInterview ? <DataLogSyncButton sync={dataLogSync} /> : null}
             {resignedTab && canInterview ? <DataLogExportButton rows={results} filter={`สาขา: ${siteFilterLabel(site)}`} /> : null}
             {canEdit ? (
               <button

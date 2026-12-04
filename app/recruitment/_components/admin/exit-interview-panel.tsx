@@ -1,7 +1,7 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { MessagesSquare, ShieldAlert } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { MessagesSquare, RefreshCw, ShieldAlert } from "lucide-react";
 
 import { XlsxExportButton, type XlsxExportProps } from "@/components/ui/xlsx-export-button";
 import { xlsxDate, type XlsxColumn } from "@/lib/xlsx-table";
@@ -15,6 +15,7 @@ import {
   type DataLogRow,
   type InterviewStage,
   type InterviewSummaryRow,
+  type SheetSyncResult,
 } from "@/app/recruitment/_lib/exit-interview/types";
 
 /**
@@ -24,6 +25,7 @@ import {
  * - `ExitStageCell` / `ExitInterviewAction` — สิทธิ์ `exit-interview` เห็นคอลัมน์สถานะ + ปุ่มในคอลัมน์ “จัดการ” (25 พ.ย. 2569)
  * - `useInterviewSummary` — สถานะต่อคน (`GET /api/drivers/exit-interviews/summary`) โหลดเฉพาะคนมีสิทธิ์
  * - `DataLogExportButton` — ไฟล์ Excel คอลัมน์ตามชีต DataLog ของ HR ส่วนกลาง
+ * - `useDataLogSync` / `DataLogSyncButton` — ดึง Google Sheet DataLog มาเสริมทุกครั้งที่เปิดแท็บ (4 ธ.ค. 2569)
  */
 
 interface Ctx {
@@ -48,6 +50,86 @@ export function useInterviewSummary(enabled: boolean, key: unknown) {
     };
   }, [enabled, key, tick]);
   return { summary: enabled ? (state?.map ?? null) : null, reload: () => setTick((t) => t + 1) };
+}
+
+/**
+ * ซิงก์ชีต DataLog ตอนเปิดแท็บพ้นสภาพ (`POST /api/drivers/exit-interviews/sheet-sync`) — ได้ข้อมูลเปลี่ยน
+ * เรียก `onChanged` ให้หน้าโหลดรายชื่อ/สถานะใหม่ · กดปุ่ม = `run(true)` อ่านชีตใหม่ทันที
+ */
+export function useDataLogSync(enabled: boolean, onChanged: () => void) {
+  const [result, setResult] = useState<SheetSyncResult | null>(null);
+  const [forcing, setForcing] = useState(false);
+  const changed = useRef(onChanged);
+  useEffect(() => {
+    changed.current = onChanged;
+  });
+  const fetchSync = useCallback(
+    (force: boolean) =>
+      requestJson<SheetSyncResult>(
+        `/api/drivers/exit-interviews/sheet-sync${force ? "?force=1" : ""}`,
+        { method: "POST" },
+        "ซิงก์ชีต DataLog ไม่สำเร็จ",
+      )
+        .then((r) => {
+          setResult(r);
+          if (!r.cached && r.created + r.updated + r.filled + r.codes > 0) changed.current();
+        })
+        .catch((err) =>
+          setResult({ ...EMPTY_SYNC, at: new Date().toISOString(), error: err instanceof Error ? err.message : "ซิงก์ชีต DataLog ไม่สำเร็จ" }),
+        ),
+    [],
+  );
+  useEffect(() => {
+    if (enabled) void fetchSync(false);
+  }, [enabled, fetchSync]);
+  const run = useCallback(() => {
+    setForcing(true);
+    void fetchSync(true).finally(() => setForcing(false));
+  }, [fetchSync]);
+  return { result, busy: forcing || (enabled && !result), run };
+}
+
+const EMPTY_SYNC: SheetSyncResult = {
+  at: "",
+  rows: 0,
+  created: 0,
+  updated: 0,
+  filled: 0,
+  codes: 0,
+  skipped: { notFound: 0, notResigned: 0, noCode: 0, unknownCode: [] },
+};
+
+const timeOf = (iso: string) =>
+  iso ? new Date(iso).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) : "";
+
+/** ปุ่มสถานะซิงก์ข้างปุ่ม DataLog — กด = ดึงชีตใหม่ทันที · รายละเอียดอยู่ใน tooltip */
+export function DataLogSyncButton({ sync }: { sync: ReturnType<typeof useDataLogSync> }) {
+  const r = sync.result;
+  const title = !r
+    ? "กำลังดึงชีต DataLog ของ HR ส่วนกลาง"
+    : r.error
+      ? `ดึงชีต DataLog ไม่ได้: ${r.error}`
+      : [
+          `ดึงชีต DataLog ล่าสุด ${timeOf(r.at)} น. · ${r.rows} แถว`,
+          `ใหม่ ${r.created} · อัปเดต ${r.updated} · เติมช่องว่าง ${r.filled} · รหัสสาเหตุเปลี่ยน ${r.codes}`,
+          `ข้าม: ไม่พบในทะเบียน ${r.skipped.notFound} · ไม่ได้พ้นสภาพแบบลาออก ${r.skipped.notResigned} · ไม่มีรหัส ${r.skipped.noCode}` +
+            (r.skipped.unknownCode.length ? ` · รหัสไม่รู้จัก ${r.skipped.unknownCode.join(", ")}` : ""),
+          "ข้อมูลที่บันทึกในระบบแล้วไม่ถูกทับ — ชีตเติมเฉพาะช่องที่ว่าง · กดเพื่อดึงใหม่",
+        ].join("\n");
+  return (
+    <button
+      type="button"
+      onClick={sync.run}
+      disabled={sync.busy}
+      title={title}
+      className={`flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-12 transition-colors hover:bg-base-200 disabled:cursor-wait ${r?.error ? "text-alert" : "text-mut"}`}
+    >
+      <RefreshCw size={14} strokeWidth={2} className={sync.busy ? "animate-spin" : ""} aria-hidden />
+      <span className="hidden sm:inline">
+        {sync.busy ? "กำลังดึงชีต…" : r?.error ? "ดึงชีตไม่ได้" : r ? `ชีต ${timeOf(r.at)}` : "ชีต DataLog"}
+      </span>
+    </button>
+  );
 }
 
 /** สถานะของแถว — ไม่ใช่การพ้นสภาพแบบ `resign` (ย้ายรถร่วม/พจส.) = ไม่ต้องสัมภาษณ์ */
