@@ -1,11 +1,13 @@
 import {
   driverDocTypeLabel,
+  EXIT_KIND_LABEL,
   workStatusFullLabel,
   type DriverRecord,
   type DriverRequisitionRef,
 } from "./types";
 import { REQUISITION_STATUS_LABEL, type RequisitionStatus } from "@/app/recruitment/_lib/requisitions/types";
-import type { DriverExportRow, DriverProfileRecord } from "./registry";
+import type { DriverExitRow, DriverExportRow, DriverProfileRecord } from "./registry";
+import { controllableLabel, exitTypeLabel } from "@/app/recruitment/_lib/resign-reasons/types";
 import {
   stageOf,
   trainingStart,
@@ -346,5 +348,96 @@ export function toWorkDto(d: DriverRecord, from: string, to: string): DriverWork
       .filter((m) => m.key >= fromMonth && m.key <= toMonth)
       .sort((a, b) => a.key.localeCompare(b.key))
       .map((m) => ({ month: m.key, workDays: m.days })),
+  };
+}
+
+/* ------------------------------------------------------------ พ้นสภาพ */
+
+/**
+ * แถวของ `GET /api/drivers/exits` — **แถวแบนหนึ่งคนหนึ่งแถว** (ไม่มีก้อนซ้อน) ให้ระบบอื่น/Excel/BI
+ * วางเป็นตารางได้ทันที · รหัสเหตุผลแยกเป็นคอลัมน์ของตัวเอง (`reasonCode`) คู่กับป้าย ณ เวลาที่บันทึก
+ *
+ * ไม่มีข้อมูลส่วนบุคคล (เบอร์โทร · เลขบัตร · ใบขับขี่ · บัญชี) — คนพ้นสภาพถูกล้างตั้งแต่ `getDriversForExport()` อยู่แล้ว
+ */
+export interface DriverExitDto {
+  drivercode: string;
+  name: string;
+  /** `resign` พ้นสภาพ · `transfer` ย้ายไปรถร่วม · `pjs` ย้ายไปพจส. */
+  exitKind: "resign" | "transfer" | "pjs";
+  exitKindLabel: string;
+  /** วันที่พ้นสภาพ `YYYY-MM-DD` */
+  exitDate: string;
+  /** รหัสเหตุผลหลักจาก Reason Code Master เช่น `P4` · ย้ายไปรถร่วม = `TRF` · ย้ายไปพจส. = `PJS` */
+  reasonCode: string;
+  reasonLabel: string;
+  /** หมวดใหญ่ ณ เวลาที่บันทึก */
+  reasonCategory: string | null;
+  /** รหัสสาเหตุรอง ≤ 2 ตัว (Exit Interview) */
+  secondaryReasonCodes: string[];
+  exitType: "vol" | "inv" | "disap" | null;
+  exitTypeLabel: string | null;
+  controllable: "yes" | "partial" | "no" | "na" | null;
+  controllableLabel: string | null;
+  /** เจ้าของการแก้ไขของรหัสหลัก */
+  reasonOwner: string | null;
+  /** รหัสหลักมาจากไหน — `status` ฟอร์มพ้นสภาพ · `wave1` · `wave2` Exit Interview */
+  reasonSource: "status" | "wave1" | "wave2";
+  note: string | null;
+  ownerType: string | null;
+  ownerTypeLabel: string | null;
+  position: string | null;
+  branch: string | null;
+  site: string | null;
+  siteLabel: string | null;
+  startDate: string | null;
+  /** อายุงาน **ถึงวันพ้นสภาพ** — เดือนเต็ม · วันทั้งหมด */
+  tenureMonths: number | null;
+  tenureDays: number | null;
+  vehicleCode: string | null;
+  plateNo: string | null;
+  customer: string | null;
+  plant: string | null;
+  /** JR ล่าสุดที่เคยผูกรหัสนี้ (รวมใบยกเลิก) */
+  jr: string | null;
+  recordedAt: string | null;
+  recordedBy: string | null;
+}
+
+export function toDriverExitDto(d: DriverExitRow, lastRequisition: DriverRequisitionRef | null = null): DriverExitDto {
+  const r = d.resignation;
+  const vehicle = vehicleOf(d);
+  return {
+    drivercode: d.drivercode,
+    name: d.name,
+    exitKind: r.kind,
+    exitKindLabel: EXIT_KIND_LABEL[r.kind],
+    exitDate: r.dateISO,
+    reasonCode: r.reasonCode,
+    reasonLabel: r.reasonLabel,
+    reasonCategory: orNull(r.categoryLabel),
+    secondaryReasonCodes: r.secondaryCodes,
+    exitType: r.exitType || null,
+    exitTypeLabel: orNull(exitTypeLabel(r.exitType)),
+    controllable: r.controllable || null,
+    controllableLabel: orNull(controllableLabel(r.controllable)),
+    reasonOwner: orNull(r.owner),
+    reasonSource: r.reasonSource,
+    note: orNull(r.note),
+    ownerType: d.ownerTypeKey,
+    ownerTypeLabel: orNull(d.ownerTypeLabel),
+    position: orNull(d.position),
+    branch: orNull(d.branch),
+    site: d.siteKey,
+    siteLabel: orNull(d.siteLabel),
+    startDate: orNull(d.startDateISO),
+    tenureMonths: d.tenureAtExit?.months ?? null,
+    tenureDays: d.tenureAtExit?.days ?? null,
+    vehicleCode: vehicle?.code ?? null,
+    plateNo: vehicle?.plateNo ?? null,
+    customer: vehicle?.customer ?? null,
+    plant: vehicle?.plant ?? null,
+    jr: lastRequisition?.jr ?? null,
+    recordedAt: orNull(r.recordedAt),
+    recordedBy: orNull(r.recordedBy),
   };
 }

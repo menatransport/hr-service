@@ -52,11 +52,18 @@ export interface ApiGroup {
 /** พาธที่อยู่ในขอบเขตเอกสาร — `check_api_docs.mjs` อ่านรายการนี้ไปเทียบกับ route จริง */
 export const API_DOCS_SCOPE = ["/api/auth/", "/api/api-keys", "/api/recruitment/", "/api/drivers", "/api/uploads"];
 
-export const API_DOCS_VERSION = "4.13.0";
-export const API_DOCS_UPDATED = "2026-12-01";
+export const API_DOCS_VERSION = "4.15.0";
+export const API_DOCS_UPDATED = "2026-12-04";
 
 /** ใหม่สุดอยู่บน · เวอร์ชัน: ต่อท้ายเส้นใหม่/ฟิลด์ใหม่ = minor · เปลี่ยนรูปแบบที่ของเดิมพัง = major */
 export const API_CHANGELOG: { date: string; version: string; changes: string[] }[] = [
+  {
+    date: "2026-12-04",
+    version: "4.15.0",
+    changes: [
+      "เพิ่ม `GET /api/drivers/exits` — พจส. ที่พ้นสภาพในทะเบียนประวัติ **แบบแถวแบน** มีคอลัมน์ `reasonCode` แยก (+ ป้าย · หมวด · รหัสรอง · ประเภทการออก · ควบคุมได้?) · กรองปี/เดือนตาม **วันพ้นสภาพ** · `kind` · `reasonCode` · อายุงานนับถึงวันพ้นสภาพ · ไม่มีข้อมูลส่วนบุคคล",
+    ],
+  },
   {
     date: "2026-12-02",
     version: "4.14.0",
@@ -366,6 +373,23 @@ export const API_GROUPS: ApiGroup[] = [
         response:
           "DriverListItem[] — { drivercode, name, photoUrl, status, mainStatus, mainStatusLabel, birthDate, age, personalHidden, employment, recruitment, contact, license, idCard, vehicle, resignation, work, position, bank: { accountNo, branch }, lastEdit: { at, by }, registry: { source, at } }",
         errors: [{ status: 400, when: "`year` / `month` ผิดรูปแบบ หรือส่งเลขเดือนโดยไม่มี `year`" }],
+      },
+      {
+        method: "GET",
+        path: "/api/drivers/exits",
+        summary: "พจส. ที่พ้นสภาพ (แถวแบน · มีคอลัมน์ reasonCode)",
+        description:
+          "หนึ่งคนหนึ่งแถว ไม่มีก้อนซ้อน — วางเป็นตาราง/Excel/BI ได้ทันที · เรียงวันพ้นสภาพใหม่→เก่า · `year` / `month` กรองตาม **วันพ้นสภาพ** (ต่างจาก `GET /api/drivers` ที่กรองวันเริ่มงาน) · `reasonCode` = รหัสหลักจาก Reason Code Master (ย้ายไปรถร่วม = `TRF` · ย้ายไปพจส. = `PJS`) ป้าย/หมวดเป็นค่า ณ เวลาที่บันทึก · `tenureMonths` / `tenureDays` = อายุงาน **ถึงวันพ้นสภาพ** · `jr` = ใบล่าสุดที่เคยผูกรหัส (รวมใบยกเลิก) · ไม่มีเบอร์โทร/เลขบัตร/ใบขับขี่/บัญชี · คนที่ “ฝึก 1-2 วันออก” ไม่อยู่ในทะเบียนจึงไม่อยู่ในเส้นนี้",
+        access: "login",
+        params: [
+          { name: "year", in: "query", type: "number", desc: "ปี ค.ศ. หรือ พ.ศ. ของวันพ้นสภาพ เช่น `2026` / `2569`" },
+          { name: "month", in: "query", type: "1–12 | YYYY-MM", desc: "เดือนของวันพ้นสภาพ — เลขเดือนต้องคู่กับ `year` · หรือ `2026-10` ตัวเดียวจบ" },
+          { name: "kind", in: "query", type: "resign | transfer | pjs", desc: "แบบการพ้นสภาพ คั่นจุลภาคได้ · ไม่ส่ง = ทุกแบบ" },
+          { name: "reasonCode", in: "query", type: "string", desc: "รหัสเหตุผลหลัก คั่นจุลภาคได้ ไม่สนตัวพิมพ์ เช่น `P4,N1`" },
+        ],
+        response:
+          "DriverExit[] — { drivercode, name, exitKind: \"resign\"|\"transfer\"|\"pjs\", exitKindLabel, exitDate, reasonCode, reasonLabel, reasonCategory, secondaryReasonCodes: string[], exitType: \"vol\"|\"inv\"|\"disap\"|null, exitTypeLabel, controllable: \"yes\"|\"partial\"|\"no\"|\"na\"|null, controllableLabel, reasonOwner, reasonSource: \"status\"|\"wave1\"|\"wave2\", note, ownerType, ownerTypeLabel, position, branch, site, siteLabel, startDate, tenureMonths, tenureDays, vehicleCode, plateNo, customer, plant, jr, recordedAt, recordedBy }",
+        errors: [{ status: 400, when: "`year` / `month` ผิดรูปแบบ หรือ `kind` ไม่ใช่ resign · transfer · pjs" }],
       },
       {
         method: "POST",

@@ -1139,6 +1139,44 @@ export async function getDriversForApi(range: { from: string; to: string } | nul
   return getDriversForExport(codes);
 }
 
+/** แถวของ `GET /api/drivers/exits` — อายุงาน **ถึงวันพ้นสภาพ** (ตัวใน `DriverRecord` นับถึงวันนี้) */
+export type DriverExitRow = DriverExportRow & {
+  resignation: DriverResignation;
+  tenureAtExit: { months: number; days: number } | null;
+};
+
+/**
+ * พจส. ที่พ้นสภาพแล้วของ `GET /api/drivers/exits` — กรองตาม **วันพ้นสภาพ** (`resignation.dateISO`) ในช่วง `from`–`to` ได้
+ *
+ * สถานะคิดแบบเดียวกับ `toRecord()` (`statusOverride` ชนะ `active` ของ ETL) · ไม่มีก้อน `resignation` ที่ใช้ได้ = ไม่นับ
+ * · อ่านเต็มผ่าน `getDriversForExport()` จึงล้างข้อมูลส่วนบุคคลตามกติกาเดียวกับหน้าประวัติ · เรียงวันพ้นสภาพใหม่→เก่า แล้วตามรหัส
+ */
+export async function getExitedDriversForApi(range: { from: string; to: string } | null): Promise<DriverExitRow[]> {
+  const docs = await readMasterDrivers(["drivercode", "active", "statusOverride", "resignation"]);
+  const codes = docs
+    .filter((doc) => {
+      const override = toStatusOverride(doc.statusOverride);
+      if (override ? override === "active" : Boolean(doc.active)) return false;
+      const exit = toResignation(doc.resignation);
+      return Boolean(exit) && (!range || (exit!.dateISO >= range.from && exit!.dateISO <= range.to));
+    })
+    .map((doc) => str(doc.drivercode));
+
+  return (await getDriversForExport(codes))
+    .filter((d): d is DriverExportRow & { resignation: DriverResignation } => !d.active && Boolean(d.resignation))
+    .map((d) => ({
+      ...d,
+      tenureAtExit:
+        d.startDateISO && d.startDateISO <= d.resignation.dateISO
+          ? {
+              months: monthsBetween(d.startDateISO, d.resignation.dateISO),
+              days: daysBetween(d.startDateISO, d.resignation.dateISO),
+            }
+          : null,
+    }))
+    .sort((a, b) => b.resignation.dateISO.localeCompare(a.resignation.dateISO) || a.drivercode.localeCompare(b.drivercode));
+}
+
 export interface DriverStatusInput {
   /**
    * `transferred` = ย้ายไปรถร่วม — เก็บเป็น `resigned` + `resignation.kind: "transfer"`
