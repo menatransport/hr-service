@@ -61,7 +61,7 @@ export const API_CHANGELOG: { date: string; version: string; changes: string[] }
     date: "2026-12-04",
     version: "4.15.0",
     changes: [
-      "เพิ่ม `GET /api/drivers/exits` — พจส. ที่พ้นสภาพในทะเบียนประวัติ **แบบแถวแบน** มีคอลัมน์ `reasonCode` แยก (+ ป้าย · หมวด · รหัสรอง · ประเภทการออก · ควบคุมได้?) · กรองปี/เดือนตาม **วันพ้นสภาพ** · `kind` · `reasonCode` · อายุงานนับถึงวันพ้นสภาพ · ไม่มีข้อมูลส่วนบุคคล",
+      "เพิ่ม `GET /api/drivers/exits` — พจส. ที่พ้นสภาพในทะเบียนประวัติ **แบบแถวแบน** มีคอลัมน์ `reasonCode` แยก (+ ป้าย · หมวด · รหัสรอง · ประเภทการออก · ควบคุมได้?) · กรองปี/เดือนตาม **วันพ้นสภาพ** · `kind` · `reasonCode` · วันที่เริ่มงาน `startDate` คู่กับวันพ้นสภาพ `exitDate` · อายุงานนับถึงวันพ้นสภาพ · ไม่มีข้อมูลส่วนบุคคล",
     ],
   },
   {
@@ -388,7 +388,7 @@ export const API_GROUPS: ApiGroup[] = [
           { name: "reasonCode", in: "query", type: "string", desc: "รหัสเหตุผลหลัก คั่นจุลภาคได้ ไม่สนตัวพิมพ์ เช่น `P4,N1`" },
         ],
         response:
-          "DriverExit[] — { drivercode, name, exitKind: \"resign\"|\"transfer\"|\"pjs\", exitKindLabel, exitDate, reasonCode, reasonLabel, reasonCategory, secondaryReasonCodes: string[], exitType: \"vol\"|\"inv\"|\"disap\"|null, exitTypeLabel, controllable: \"yes\"|\"partial\"|\"no\"|\"na\"|null, controllableLabel, reasonOwner, reasonSource: \"status\"|\"wave1\"|\"wave2\", note, ownerType, ownerTypeLabel, position, branch, site, siteLabel, startDate, tenureMonths, tenureDays, vehicleCode, plateNo, customer, plant, jr, recordedAt, recordedBy }",
+          "DriverExit[] — { drivercode, name, exitKind: \"resign\"|\"transfer\"|\"pjs\", exitKindLabel, startDate, exitDate, reasonCode, reasonLabel, reasonCategory, secondaryReasonCodes: string[], exitType: \"vol\"|\"inv\"|\"disap\"|null, exitTypeLabel, controllable: \"yes\"|\"partial\"|\"no\"|\"na\"|null, controllableLabel, reasonOwner, reasonSource: \"status\"|\"wave1\"|\"wave2\", note, ownerType, ownerTypeLabel, position, branch, site, siteLabel, tenureMonths, tenureDays, vehicleCode, plateNo, customer, plant, jr, recordedAt, recordedBy }",
         errors: [{ status: 400, when: "`year` / `month` ผิดรูปแบบ หรือ `kind` ไม่ใช่ resign · transfer · pjs" }],
       },
       {

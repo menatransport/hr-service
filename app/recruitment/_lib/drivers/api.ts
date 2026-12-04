@@ -365,6 +365,8 @@ export interface DriverExitDto {
   /** `resign` พ้นสภาพ · `transfer` ย้ายไปรถร่วม · `pjs` ย้ายไปพจส. */
   exitKind: "resign" | "transfer" | "pjs";
   exitKindLabel: string;
+  /** วันที่เริ่มงาน `YYYY-MM-DD` (ตามทะเบียน) */
+  startDate: string | null;
   /** วันที่พ้นสภาพ `YYYY-MM-DD` */
   exitDate: string;
   /** รหัสเหตุผลหลักจาก Reason Code Master เช่น `P4` · ย้ายไปรถร่วม = `TRF` · ย้ายไปพจส. = `PJS` */
@@ -389,7 +391,6 @@ export interface DriverExitDto {
   branch: string | null;
   site: string | null;
   siteLabel: string | null;
-  startDate: string | null;
   /** อายุงาน **ถึงวันพ้นสภาพ** — เดือนเต็ม · วันทั้งหมด */
   tenureMonths: number | null;
   tenureDays: number | null;
@@ -411,6 +412,7 @@ export function toDriverExitDto(d: DriverExitRow, lastRequisition: DriverRequisi
     name: d.name,
     exitKind: r.kind,
     exitKindLabel: EXIT_KIND_LABEL[r.kind],
+    startDate: orNull(d.startDateISO),
     exitDate: r.dateISO,
     reasonCode: r.reasonCode,
     reasonLabel: r.reasonLabel,
@@ -429,7 +431,6 @@ export function toDriverExitDto(d: DriverExitRow, lastRequisition: DriverRequisi
     branch: orNull(d.branch),
     site: d.siteKey,
     siteLabel: orNull(d.siteLabel),
-    startDate: orNull(d.startDateISO),
     tenureMonths: d.tenureAtExit?.months ?? null,
     tenureDays: d.tenureAtExit?.days ?? null,
     vehicleCode: vehicle?.code ?? null,
