@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Camera, CheckCircle2, ChevronRight, Loader2, MapPin, PenLine, Search, Square } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, ChevronRight, Loader2, MapPinCheck, MapPinOff, PenLine, RotateCcw, Search, Square } from "lucide-react";
 
 import { EvalQuestions } from "@/app/recruitment/_components/eval-form";
 import { LightTheme } from "@/app/recruitment/_components/light-theme";
@@ -543,42 +543,51 @@ function TodayCard({
         />
         {shot ? (
           <>
-            {/* eslint-disable-next-line @next/next/no-img-element -- blob: ในเครื่อง */}
-            <img src={shot.url} alt="เซลฟี่" className="size-40 rounded-full object-cover ring-4 ring-primary/15" />
-            <p className={`flex items-center gap-1.5 text-13 ${geoError ? "text-alert" : "text-mut"}`}>
-              {geo ? (
-                <>
-                  <MapPin size={15} className="text-success" aria-hidden />
-                  ได้ตำแหน่งแล้ว ± {geo.acc} ม.
-                </>
-              ) : geoError ? (
-                geoError
-              ) : (
-                <>
-                  <Loader2 size={14} className="animate-spin" aria-hidden />
-                  กำลังหาตำแหน่ง…
-                </>
-              )}
-            </p>
-            {geoError ? (
-              <button type="button" onClick={locate} className="btn-sec px-4 py-2 text-13">
-                ลองหาตำแหน่งอีกครั้ง
-              </button>
-            ) : null}
-            <div className="grid w-full grid-cols-[auto_1fr] gap-2">
-              <button type="button" onClick={startCapture} className="btn-sec px-4 py-3 text-14">
-                ถ่ายใหม่
-              </button>
+            {/* รูปเต็มกรอบ (Bew 7 ธ.ค. 2569) · GPS เหลือแค่ไอคอนบนรูป — ได้แล้ว = หมุดเขียวมีเครื่องหมายถูก */}
+            <figure className="relative w-full overflow-hidden rounded-box bg-base-200 shadow-[0_12px_32px_-16px] shadow-ink/40">
+              {/* eslint-disable-next-line @next/next/no-img-element -- blob: ในเครื่อง */}
+              <img src={shot.url} alt="เซลฟี่" className="aspect-[3/4] w-full object-cover" />
+              <span
+                role="status"
+                aria-label={geo ? "ได้ตำแหน่งแล้ว" : geoError ? "ยังไม่ได้ตำแหน่ง" : "กำลังหาตำแหน่ง"}
+                className={`absolute top-3 right-3 flex size-10 items-center justify-center rounded-full shadow-md backdrop-blur ${
+                  geo ? "bg-success text-white" : geoError ? "bg-alert text-white" : "bg-base-100/85 text-mut"
+                }`}
+              >
+                {geo ? (
+                  <MapPinCheck size={20} strokeWidth={2.2} aria-hidden />
+                ) : geoError ? (
+                  <MapPinOff size={20} strokeWidth={2.2} aria-hidden />
+                ) : (
+                  <Loader2 size={18} className="animate-spin" aria-hidden />
+                )}
+              </span>
               <button
                 type="button"
-                onClick={confirmStart}
-                disabled={!geo || busy}
-                className="btn-pri flex items-center justify-center gap-2 py-3 text-15 font-semibold disabled:opacity-50"
+                onClick={startCapture}
+                className="absolute bottom-3 left-3 flex cursor-pointer items-center gap-1.5 rounded-full bg-ink/55 px-3.5 py-2 text-13 font-medium text-white backdrop-blur transition active:scale-95"
               >
-                {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : null}
-                ยืนยันเริ่มฝึก
+                <RotateCcw size={14} aria-hidden />
+                ถ่ายใหม่
               </button>
-            </div>
+            </figure>
+            {geoError ? (
+              <div className="flex flex-col items-center gap-2">
+                <p className="text-13 text-alert">{geoError}</p>
+                <button type="button" onClick={locate} className="btn-sec px-4 py-2 text-13">
+                  ลองหาตำแหน่งอีกครั้ง
+                </button>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              onClick={confirmStart}
+              disabled={!geo || busy}
+              className="btn-pri flex h-12 w-full items-center justify-center gap-2 text-15 font-semibold disabled:opacity-50"
+            >
+              {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : null}
+              ยืนยันเริ่มฝึก
+            </button>
           </>
         ) : (
           <>

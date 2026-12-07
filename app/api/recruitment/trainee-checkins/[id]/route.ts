@@ -2,12 +2,12 @@ import type { NextRequest } from "next/server";
 
 import { ok } from "@/app/api/_lib/respond";
 import { failRecruitment, hrActor, readBody, unauthorized } from "@/app/api/recruitment/_lib";
-import { deleteRcCheckin, rcCheckin } from "@/app/recruitment/_lib/trainee-checkin-store";
+import { deleteCheckin, rcCheckin } from "@/app/recruitment/_lib/trainee-checkin-store";
 
 /**
- * RC ลงเวลาแทนคนขับ (วันที่ลืม) — `{id}` = `<requisitionId>:<YYYY-MM-DD>`
- * - `PUT { start: "HH:MM", end: "HH:MM", note }` → แถวลงเวลา (`source: "rc"`, ไม่มีรูป/GPS)
- * - `DELETE` ลบได้เฉพาะแถวที่ RC ลงเอง
+ * RC จัดการการลงเวลา — `{id}` = `<requisitionId>:<YYYY-MM-DD>`
+ * - `PUT { start: "HH:MM", end?: "HH:MM", note }` ลงแทน (วันที่ลืม) หรือแก้เวลาของแถวที่คนขับลงเอง · `end` ว่าง = ยังไม่เสร็จ (วันนี้)
+ * - `DELETE` ลบทั้งแถว + เซลฟี่ ให้ลงใหม่ · คำตอบแบบประเมินไม่ถูกแตะ
  */
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ export async function PUT(request: NextRequest, { params }: Ctx) {
 export async function DELETE(_request: NextRequest, { params }: Ctx) {
   try {
     if (!(await hrActor())) return unauthorized();
-    await deleteRcCheckin(decodeURIComponent((await params).id));
+    await deleteCheckin(decodeURIComponent((await params).id));
     return ok({ ok: true });
   } catch (err) {
     return failRecruitment(err);

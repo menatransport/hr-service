@@ -296,7 +296,8 @@ function GeoLink({ label, geo }: { label: string; geo: GeoPoint | null }) {
 
 /**
  * การลงเวลาของวันที่เลือก — เซลฟี่ (คลิกเปิดรูปเต็ม) · เวลาเริ่ม–เสร็จ · ลิงก์แผนที่ ·
- * วันที่ไม่มีการลงเวลา = ปุ่ม “ลงเวลาแทน” (RC · ต้องมีเหตุผล) · แถวที่ RC ลงเองแก้/ลบได้
+ * วันที่ไม่มีการลงเวลา = ปุ่ม “ลงเวลาแทน” (RC · ต้องมีเหตุผล) · ทุกแถว RC แก้เวลา/ลบเคลียร์ให้ลงใหม่ได้
+ * (Bew 7 ธ.ค. 2569 — เรื่องเวลาเท่านั้น คำตอบแบบประเมินไม่ถูกแตะ)
  */
 function CheckinPanel({
   id,
@@ -313,7 +314,7 @@ function CheckinPanel({
 }) {
   const [editing, setEditing] = useState(false);
   const [start, setStart] = useState(record ? bangkokTime(record.startAt) : "08:00");
-  const [end, setEnd] = useState(record?.endAt ? bangkokTime(record.endAt) : "17:00");
+  const [end, setEnd] = useState(record ? bangkokTime(record.endAt) : "17:00");
   const [note, setNote] = useState(record?.rc?.note ?? "");
   const [saving, setSaving] = useState(false);
   const url = `/api/recruitment/trainee-checkins/${encodeURIComponent(id)}`;
@@ -322,7 +323,7 @@ function CheckinPanel({
     setSaving(true);
     const out = await runAction({
       run: () => requestJson<CheckinRecord>(url, { method: "PUT", body: { start, end, note } }, "บันทึกไม่สำเร็จ"),
-      success: "ลงเวลาแทนแล้ว",
+      success: record ? "แก้เวลาแล้ว" : "ลงเวลาแทนแล้ว",
       failureTitle: "บันทึกไม่สำเร็จ",
     });
     setSaving(false);
@@ -334,7 +335,12 @@ function CheckinPanel({
 
   async function remove() {
     const out = await runAction({
-      confirm: { title: "ลบเวลาที่ลงแทน?", confirmText: "ลบ", tone: "danger" },
+      confirm: {
+        title: `ลบการลงเวลา ${formatThaiDate(date)}?`,
+        text: record?.photoUrl ? "ลบเวลา ตำแหน่ง และเซลฟี่ — คนขับลงเวลาใหม่ได้ (เฉพาะวันนี้) หรือ RC ลงแทน" : "ลบเวลา — ลงใหม่ได้",
+        confirmText: "ลบ",
+        tone: "danger",
+      },
       run: () => requestJson(url, { method: "DELETE" }, "ลบไม่สำเร็จ"),
       success: "ลบแล้ว",
       failureTitle: "ลบไม่สำเร็จ",
@@ -347,7 +353,9 @@ function CheckinPanel({
   if (editing) {
     return (
       <section aria-label="ลงเวลาแทน" className="flex flex-col gap-2 rounded-field border border-line p-3">
-        <h3 className="text-13 font-semibold">ลงเวลาแทน · {formatThaiDate(date)}</h3>
+        <h3 className="text-13 font-semibold">
+          {record ? "แก้เวลา" : "ลงเวลาแทน"} · {formatThaiDate(date)}
+        </h3>
         <div className="grid grid-cols-2 gap-2">
           {([["เริ่ม", start, setStart], ["เสร็จ", end, setEnd]] as const).map(([label, value, set]) => (
             <label key={label} className="flex flex-col gap-1 text-12-5 text-mut">
@@ -361,6 +369,7 @@ function CheckinPanel({
             </label>
           ))}
         </div>
+        {date === today ? <p className="text-11-5 text-mut">ลบเวลาเสร็จให้ว่าง = ให้คนขับกด “ฝึกเสร็จ” ใหม่</p> : null}
         <TextField id="rc-note" label="เหตุผล" value={note} onChange={setNote} placeholder="เช่น โทรศัพท์เสีย ครูฝึกยืนยัน" />
         <div className="flex justify-end gap-2">
           <button type="button" onClick={() => setEditing(false)} className="btn-sec px-3 py-1.5 text-13">
@@ -369,7 +378,7 @@ function CheckinPanel({
           <button
             type="button"
             onClick={save}
-            disabled={saving || !note.trim()}
+            disabled={saving || !note.trim() || !start || (!end && date !== today)}
             className="btn-pri px-4 py-1.5 text-13 disabled:opacity-50"
           >
             บันทึก
@@ -414,20 +423,24 @@ function CheckinPanel({
         </div>
         {record.rc ? (
           <p className="text-12 text-mut">
-            RC ลงแทน · {record.rc.by} · {record.rc.note}
+            {record.source === "rc" ? "RC ลงแทน" : "RC แก้เวลา"} · {record.rc.by} · {record.rc.note}
           </p>
         ) : null}
       </div>
-      {record.source === "rc" ? (
-        <span className="flex flex-none gap-1">
-          <button type="button" onClick={() => setEditing(true)} className="btn-ghost px-2 py-1 text-12">
-            แก้
-          </button>
-          <button type="button" onClick={remove} aria-label="ลบเวลาที่ลงแทน" className="btn-ghost px-2 py-1 text-12 text-alert">
-            <Trash2 size={13} aria-hidden />
-          </button>
-        </span>
-      ) : null}
+      <span className="flex flex-none gap-1 self-start">
+        <button type="button" onClick={() => setEditing(true)} className="btn-ghost px-2 py-1 text-12">
+          แก้เวลา
+        </button>
+        <button
+          type="button"
+          onClick={remove}
+          title="ลบเคลียร์ ให้ลงใหม่"
+          aria-label="ลบการลงเวลา"
+          className="btn-ghost px-2 py-1 text-12 text-alert"
+        >
+          <Trash2 size={13} aria-hidden />
+        </button>
+      </span>
     </section>
   );
 }

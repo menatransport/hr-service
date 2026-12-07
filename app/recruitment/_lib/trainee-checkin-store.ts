@@ -392,45 +392,59 @@ export async function listCheckins(from: string, to: string): Promise<CheckinRec
   return docs.map((d) => toRecord(d, today));
 }
 
-/** RC ลงเวลาแทน — วันที่คนขับลืม · ไม่มีรูป/GPS · แก้ได้เฉพาะแถวที่ RC ลงเอง */
+/**
+ * RC ลงเวลาแทน / แก้เวลา — วันที่คนขับลืม (แถวใหม่ `source: "rc"` ไม่มีรูป/GPS) หรือแก้เวลาของแถวที่คนขับลงเอง
+ * (รูป/GPS เดิมอยู่ครบ ประทับ `rc` ว่าใครแก้) · `end` ว่าง = ยังไม่เสร็จ (เปิดให้คนขับกด “ฝึกเสร็จ” ใหม่ — เฉพาะวันนี้)
+ * · ต้องมีเหตุผลเสมอ (Bew 7 ธ.ค. 2569)
+ */
 export async function rcCheckin(id: string, input: unknown, actor: HrActor): Promise<CheckinRecord> {
   const [requisitionId, date] = id.split(":");
   const body = (input ?? {}) as { start?: unknown; end?: unknown; note?: unknown };
   const start = typeof body.start === "string" ? body.start : "";
   const end = typeof body.end === "string" ? body.end : "";
   const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
-  if (!ISO.test(date ?? "") || date > todayInBangkok()) throw new RecruitmentError("วันที่ไม่ถูกต้อง");
-  if (!HHMM.test(start) || !HHMM.test(end) || end <= start) throw new RecruitmentError("ใส่เวลาเริ่ม–เสร็จให้ถูกต้อง");
-  if (!note) throw new RecruitmentError("ใส่เหตุผลที่ลงแทน");
+  const today = todayInBangkok();
+  if (!ISO.test(date ?? "") || date > today) throw new RecruitmentError("วันที่ไม่ถูกต้อง");
+  if (!HHMM.test(start) || (end && (!HHMM.test(end) || end <= start))) throw new RecruitmentError("ใส่เวลาเริ่ม–เสร็จให้ถูกต้อง");
+  if (!end && date !== today) throw new RecruitmentError("วันที่ผ่านไปแล้วต้องมีเวลาเสร็จ");
+  if (!note) throw new RecruitmentError("ใส่เหตุผล");
 
   const found = await getTraineeRecord(requisitionId);
   if (!found?.record.match) throw new RecruitmentError("คำขอนี้ไม่มีใบสมัครผูก — ลงเวลาไม่ได้");
   const col = await checkins();
   const existing = await col.findOne({ _id: id });
-  if (existing && existing.source !== "rc") throw new RecruitmentError("คนขับลงเวลาวันนี้เองแล้ว — แก้แทนไม่ได้");
 
   const at = (hhmm: string) => new Date(`${date}T${hhmm}:00+07:00`).toISOString();
+  const rc = { by: actor.name, at: new Date().toISOString(), note };
   const doc = await col.findOneAndUpdate(
     { _id: id },
     {
       $set: {
         requisitionId,
-        applicationId: found.record.match.applicationId,
+        applicationId: existing?.applicationId ?? found.record.match.applicationId,
         date,
-        source: "rc" as const,
+        source: existing?.source ?? ("rc" as const),
         startAt: at(start),
-        endAt: at(end),
-        rc: { by: actor.name, at: new Date().toISOString(), note },
+        ...(end ? { endAt: at(end) } : {}),
+        rc,
       },
+      ...(end ? {} : { $unset: { endAt: "", endGeo: "" } }),
     },
     { upsert: true, returnDocument: "after", projection: { meta: 0 } },
   );
-  return toRecord(doc!, todayInBangkok());
+  return toRecord(doc!, today);
 }
 
-export async function deleteRcCheckin(id: string): Promise<void> {
-  const res = await (await checkins()).deleteOne({ _id: id, source: "rc" });
-  if (!res.deletedCount) throw new RecruitmentError("ลบได้เฉพาะเวลาที่ RC ลงแทน");
+/**
+ * ลบการลงเวลาทั้งแถว (รวมเซลฟี่บน S3) — ให้คนขับลงใหม่ได้ (วันนี้) หรือ RC ลงแทนใหม่ ·
+ * คำตอบแบบประเมินของวันนั้นไม่ถูกแตะ
+ */
+export async function deleteCheckin(id: string): Promise<void> {
+  const col = await checkins();
+  const doc = await col.findOne({ _id: id }, { projection: { photoKey: 1 } });
+  if (!doc) throw new RecruitmentError("ไม่พบการลงเวลานี้");
+  if (doc.photoKey) await deleteMedia(doc.photoKey);
+  await col.deleteOne({ _id: id });
 }
 
 /* ---------------------------------------------------------------- ลบรูปตามรอบ */

@@ -62,7 +62,7 @@ export const API_CHANGELOG: { date: string; version: string; changes: string[] }
     version: "4.16.0",
     changes: [
       "**ลงเวลาฝึกงาน + ประเมิน ลิงก์เดียว** `/recruitment/train`: `GET /api/recruitment/public/train` (รายชื่อ) · `POST/DELETE …/train/session` (ยืนยันวันเกิด) · `GET …/train/me` · `POST …/train/checkin` (เซลฟี่ + GPS) · `POST …/train/finish` · `POST …/train/eval` — ทุกเส้นยกเว้นรายชื่อ/ยืนยัน ต้องมี header `x-train-session`",
-      "RC ลงเวลาแทน: `PUT/DELETE /api/recruitment/trainee-checkins/{id}` · `GET /api/recruitment/trainee-evals` เพิ่ม `to` + `checkins[]` แทน `links[]`",
+      "RC ลงเวลาแทน/แก้เวลา/ลบเคลียร์ทุกแถว: `PUT/DELETE /api/recruitment/trainee-checkins/{id}` · `GET /api/recruitment/trainee-evals` เพิ่ม `to` + `checkins[]` แทน `links[]`",
       "ถอด `GET/POST /api/recruitment/public/eval/{token}` · `POST /api/recruitment/trainee-evals/links` · `DELETE …/links/{token}` — ลิงก์รายคนเดิมเด้งไปหน้าใหม่",
     ],
   },
@@ -708,12 +708,13 @@ export const API_GROUPS: ApiGroup[] = [
       {
         method: "PUT",
         path: "/api/recruitment/trainee-checkins/{id}",
-        summary: "RC ลงเวลาแทน",
-        description: "วันที่คนขับลืม · ไม่มีรูป/GPS · แก้ได้เฉพาะแถวที่ RC ลงเอง",
+        summary: "RC ลงเวลาแทน / แก้เวลา",
+        description: "วันที่คนขับลืม = แถวใหม่ไม่มีรูป/GPS · แถวที่คนขับลงเอง = แก้เวลา (รูป/GPS เดิมอยู่) · `end` ว่าง = ยังไม่เสร็จ (วันนี้เท่านั้น)",
         access: "login",
         params: [
           P("id", "`<requisitionId>:<YYYY-MM-DD>` (encode `:`)"),
-          { name: "start · end", in: "body", type: "HH:MM", required: true, desc: "เวลาไทย" },
+          { name: "start", in: "body", type: "HH:MM", required: true, desc: "เวลาไทย" },
+          { name: "end", in: "body", type: "HH:MM | \"\"", desc: "ว่าง = ยังไม่เสร็จ (วันนี้)" },
           { name: "note", in: "body", type: "string", required: true, desc: "เหตุผล" },
         ],
         response: "{ id, requisitionId, date, source, startAt, endAt, endAuto, startGeo, endGeo, photoUrl, photoPurgedAt, rc }",
@@ -721,7 +722,7 @@ export const API_GROUPS: ApiGroup[] = [
       {
         method: "DELETE",
         path: "/api/recruitment/trainee-checkins/{id}",
-        summary: "ลบเวลาที่ RC ลงแทน",
+        summary: "ลบการลงเวลา (รวมเซลฟี่) ให้ลงใหม่",
         access: "login",
         params: [P("id", "`<requisitionId>:<YYYY-MM-DD>`")],
         response: "{ ok: true }",
