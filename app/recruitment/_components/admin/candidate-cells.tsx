@@ -457,7 +457,7 @@ function CancelPrompt({
                       className={on ? "flex-none text-primary" : "flex-none opacity-0"}
                     />
                     <span>
-                      {e.label}
+                      {e.tag}
                       <span className={`ml-1.5 text-12 font-normal ${on ? "text-primary/80" : "text-mut"}`}>({e.hint})</span>
                     </span>
                   </button>

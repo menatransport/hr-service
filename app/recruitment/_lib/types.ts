@@ -311,7 +311,7 @@ export const TRAINEE_EXITS = [
   { value: "trial", label: "ฝึก 1-2 วันออก", tag: "ฝึก 1-2 วันออก", code: "ลอ", outcome: "trial_exit", hint: "ไม่บันทึกเก็บในทะเบียนประวัติ" },
   /* ฝึกเกิน 2 วันแล้วลาออก (Bew 7 ธ.ค. 2569) — ผลสิ้นสุด RC “ลาออก” = บันทึกพ้นสภาพในทะเบียนตามปกติ
      · `tag` = ป้ายสั้นในตาราง/การ์ด · `label` = คำขึ้นต้นเหตุผลที่บันทึก (ห้ามเปลี่ยน — ข้อมูลเก่าจับด้วยคำนี้) */
-  { value: "long", label: "ฝึก > 2 วันออก", tag: "ลาออก", code: "ลอ", outcome: "resigned", hint: "บันทึกลาออกในทะเบียนประวัติ" },
+  { value: "long", label: "ฝึก > 2 วันออก", tag: "ลาออก", code: "ลอ", outcome: "resigned", hint: "ฝึกเกิน 2 วัน · บันทึกลาออกในทะเบียนประวัติ" },
 ] as const;
 
 export type TraineeExitKind = (typeof TRAINEE_EXITS)[number]["value"];
