@@ -71,11 +71,8 @@ export function buildTrainStartCard(n: TrainStartNotice, photoUrl: string | null
         card: {
           header: {
             title: `เริ่มฝึกงาน · วันที่ ${n.trainingDay}`,
+            /* ไม่มีรูปวงกลมที่หัวการ์ด (Bew 7 ธ.ค. 2569) — เซลฟี่ขึ้นเต็มกรอบในส่วนแรกแล้ว */
             subtitle: `${who} · ${thaiDate(n.date)} ${time}`,
-            /* เซลฟี่ขึ้นเต็มกรอบในส่วนแรกแล้ว — หัวการ์ดใช้โลโก้ ไม่ซ้ำรูป */
-            imageUrl: `${APP_URL}/mena-logo.png`,
-            imageType: "CIRCLE",
-            imageAltText: "MENA",
           },
           sections: [
             ...(photoUrl
