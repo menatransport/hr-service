@@ -5,7 +5,6 @@ import { AlertTriangle } from "lucide-react";
 import type { TraineeBoardDriver } from "@/app/recruitment/_lib/drivers/trainee-board";
 import { isoOf, type TraineeRow } from "@/app/recruitment/_lib/drivers/trainees";
 import {
-  LEVEL_CHIP,
   LEVEL_DOT,
   LEVEL_LABEL,
   addDaysISO,
@@ -158,14 +157,17 @@ export function EvalColumnCell({
   }
 
   const week = Array.from({ length: 7 }, (_, i) => addDaysISO(refDate, i - 6));
-  const today = markOf(data, driver, refDate, trainingDays.has(refDate));
   const flag = flagOf(data, req, trainingDays);
+  const stamp = checkinLabel(data, driver, refDate);
 
   return (
     <button
       type="button"
       onClick={() => onOpen(driver)}
-      title={flag ? `${LEVEL_LABEL[flag.level]} — ${flag.reasons.join(" · ")}` : "ดูผลประเมิน"}
+      title={
+        (flag ? `${LEVEL_LABEL[flag.level]} — ${flag.reasons.join(" · ")}` : "ดูผลประเมิน") +
+        (stamp ? `\nลงเวลา: ${stamp}` : "")
+      }
       className="-mx-1 flex cursor-pointer flex-col items-start gap-1 rounded-selector px-1 py-1 text-left transition-colors hover:bg-primary/8 focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
     >
       <span className="flex items-center gap-0.75" aria-hidden>
@@ -174,14 +176,41 @@ export function EvalColumnCell({
           return <span key={iso} className={`size-1.75 rounded-full ${mark ? LEVEL_DOT[mark] : "bg-base-300"}`} />;
         })}
       </span>
-      <span
-        className={`rounded-full px-1.5 text-10-5 leading-4 font-medium whitespace-nowrap ${
-          today ? LEVEL_CHIP[today] : "bg-base-200 text-mut"
-        }`}
-      >
-        {today === "missing" ? "ยังไม่ส่ง" : today ? LEVEL_LABEL[today] : "–"}
-      </span>
+      <StampChip record={data.checkins.get(req)?.get(refDate)} today={data.today} />
     </button>
+  );
+}
+
+/**
+ * ชิปเวลาลงฝึกของวันอ้างอิง (Bew 7 ธ.ค. 2569 — คอลัมน์นี้ไม่ได้ใช้แค่ประเมินแล้ว ชิปจึงบอกเวลาแทน “ยังไม่ส่ง”)
+ * · กำลังฝึก = จุดเต้น + เวลาเริ่ม · เสร็จ = เริ่ม–เสร็จ · ไม่ได้กดเสร็จ = เริ่ม–? · RC ลงแทน = ขอบประ
+ */
+function StampChip({ record, today }: { record: CheckinRecord | undefined; today: string }) {
+  if (!record) return <span className="px-0.5 text-10-5 leading-4 whitespace-nowrap text-mut/70">ยังไม่ลงเวลา</span>;
+
+  const state = dayState(record, today);
+  const start = bangkokTime(record.startAt);
+  const tone =
+    state === "training"
+      ? "bg-primary/10 text-primary"
+      : record.endAt
+        ? "bg-success/12 text-success"
+        : "bg-sla/14 text-sla";
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-1.5 text-10-5 leading-4 font-medium whitespace-nowrap tabular-nums ${tone} ${
+        record.source === "rc" ? "outline outline-1 -outline-offset-1 outline-dashed outline-current/40" : ""
+      }`}
+    >
+      {state === "training" ? (
+        <span aria-hidden className="relative flex size-1.5">
+          <span className="absolute inset-0 animate-ping rounded-full bg-current opacity-60" />
+          <span className="relative size-1.5 rounded-full bg-current" />
+        </span>
+      ) : null}
+      {state === "training" ? start : `${start}–${record.endAt ? bangkokTime(record.endAt) : "?"}`}
+    </span>
   );
 }
 
