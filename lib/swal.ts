@@ -179,6 +179,22 @@ export function alertWarning(title: string, text?: string) {
   });
 }
 
+/**
+ * งานที่ต้องทำก่อนไปต่อ — ปุ่มเดียว ปิดด้วย Esc/คลิกนอกกล่องไม่ได้ · คืนเมื่อผู้ใช้กดปุ่ม
+ * (เช่น หน้าฝึกงานบังคับประเมินงานเมื่อวาน)
+ */
+export async function alertRequired(title: string, text: string | undefined, confirmText: string) {
+  await base.fire({
+    icon: "warning",
+    title,
+    text,
+    confirmButtonText: confirmText,
+    allowOutsideClick: false,
+    allowEscapeKey: false,
+    customClass: { popup: "hrs-swal", confirmButton: CONFIRM_CLASS.warn },
+  });
+}
+
 /* ----------------------------------------------------------------- ถามก่อนยิง */
 
 export type ConfirmOptions = {

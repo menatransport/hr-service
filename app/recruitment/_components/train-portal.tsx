@@ -6,7 +6,7 @@ import { ArrowLeft, Camera, CheckCircle2, ChevronRight, Loader2, MapPinCheck, Ma
 import { EvalQuestions } from "@/app/recruitment/_components/eval-form";
 import { LightTheme } from "@/app/recruitment/_components/light-theme";
 import { GeoError, currentGeo, shrinkPhoto } from "@/app/recruitment/_components/train-capture";
-import { toastError, toastSuccess } from "@/lib/swal";
+import { alertRequired, toastError, toastSuccess } from "@/lib/swal";
 import { missingAnswers, type EvalAnswers } from "@/app/recruitment/_lib/trainee-eval";
 import {
   SESSION_HEADER,
@@ -75,17 +75,35 @@ function shortDate(iso: string): string {
   );
 }
 
+/** วันที่ฝึกเสร็จแล้วแต่ยังไม่ประเมิน (ไม่นับวันนี้ — การ์ดวันนี้มีปุ่มของมันเอง) · ใหม่ → เก่า ตาม `days` */
+function pendingDays(data: TrainPortalData): TrainDay[] {
+  return data.days.filter((d) => d.date !== data.today && d.state === "done" && !d.evaluated);
+}
+
+/**
+ * วันที่ต้องประเมินก่อนใช้งานต่อ (Bew 7 ธ.ค. 2569) — วันนี้ที่ลงเวลาออกแล้ว ก่อน แล้วค่อยงานเมื่อวาน
+ * มีค่า = หน้าหลักเด้งกล่องปิดไม่ได้ + แบบประเมินของวันนั้นไม่มีปุ่มกลับ
+ */
+function requiredDay(data: TrainPortalData): TrainDay | undefined {
+  const yesterday = new Date(`${data.today}T00:00:00Z`);
+  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+  const due = new Set([data.today, yesterday.toISOString().slice(0, 10)]);
+  return data.days.find((d) => due.has(d.date) && d.state === "done" && !d.evaluated);
+}
+
 type View =
   | { kind: "boot" }
   | { kind: "pick" }
   | { kind: "verify"; person: TrainPerson }
   | { kind: "home" }
-  | { kind: "eval"; date: string };
+  /** `finish` = มาจากปุ่มฝึกเสร็จ — ยังไม่ลงเวลาออก จะลงตอนกดส่งแบบประเมิน */
+  | { kind: "eval"; date: string; finish?: GeoPoint };
 
 export function TrainPortal({ preselect }: { preselect: string }) {
   const [view, setView] = useState<View>({ kind: "boot" });
   const [people, setPeople] = useState<TrainPerson[] | null>(null);
   const [data, setData] = useState<TrainPortalData | null>(null);
+  const nagged = useRef(false);
 
   const loadPeople = useCallback(async () => {
     try {
@@ -141,6 +159,24 @@ export function TrainPortal({ preselect }: { preselect: string }) {
     [toPicker],
   );
 
+  /* ลงเวลาออกวันนี้แล้ว / งานเมื่อวาน ยังไม่ประเมิน = บังคับประเมิน — กล่องปิดไม่ได้ ปุ่มเดียวพาไปแบบประเมิน
+   * เด้งทุกครั้งที่เข้าหน้าหลัก · reload ระหว่างอยู่หน้าหลักไม่เด้งซ้ำ */
+  useEffect(() => {
+    if (view.kind !== "home") {
+      nagged.current = false;
+      return;
+    }
+    if (!data || nagged.current) return;
+    const day = requiredDay(data);
+    if (!day) return;
+    nagged.current = true;
+    void alertRequired(
+      day.date === data.today ? "ยังไม่ได้ประเมินงานวันนี้" : "ยังไม่ได้ประเมินงานเมื่อวาน",
+      `${shortDate(day.date)} · ฝึกวันที่ ${day.trainingDay} — ต้องประเมินก่อนจึงใช้งานต่อได้`,
+      "ประเมินเลย",
+    ).then(() => setView({ kind: "eval", date: day.date }));
+  }, [view.kind, data]);
+
   async function notMe() {
     await call("/session", { method: "DELETE" }).catch(() => undefined);
     await toPicker();
@@ -171,11 +207,18 @@ export function TrainPortal({ preselect }: { preselect: string }) {
             </button>
           </div>
         ) : view.kind === "home" ? (
-          <Home data={data} act={act} reload={reload} onEval={(date) => setView({ kind: "eval", date })} onNotMe={notMe} />
+          <Home
+            data={data}
+            act={act}
+            onEval={(date, finish) => setView({ kind: "eval", date, finish })}
+            onNotMe={notMe}
+            reload={reload}
+          />
         ) : (
           <EvalDay
             data={data}
             date={view.date}
+            finish={view.finish}
             act={act}
             onBack={() => setView({ kind: "home" })}
             onSaved={async () => {
@@ -369,11 +412,11 @@ function Home({
   data: TrainPortalData;
   act: Act;
   reload: () => Promise<boolean>;
-  onEval: (date: string) => void;
+  onEval: (date: string, finish?: GeoPoint) => void;
   onNotMe: () => void;
 }) {
   const today = data.days.find((d) => d.date === data.today);
-  const pending = data.days.filter((d) => d.date !== data.today && d.state === "done" && !d.evaluated);
+  const pending = pendingDays(data);
   const history = data.days.filter((d) => d.date !== data.today).slice(0, 14);
 
   return (
@@ -460,7 +503,7 @@ function TodayCard({
   day: TrainDay | undefined;
   act: Act;
   reload: () => Promise<boolean>;
-  onEval: (date: string) => void;
+  onEval: (date: string, finish?: GeoPoint) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const geoRef = useRef<Promise<GeoPoint> | null>(null);
@@ -508,12 +551,11 @@ function TodayCard({
     setBusy(false);
   }
 
+  /* ฝึกเสร็จ = เก็บตำแหน่งไว้ก่อน แล้วไปแบบประเมิน — เวลาออกลงตอนกดส่งแบบประเมิน (Bew 7 ธ.ค. 2569) */
   async function finish() {
     setBusy(true);
     try {
-      const point = await currentGeo();
-      const out = await act(() => call("/finish", { body: point }), "บันทึกไม่สำเร็จ");
-      if (out && (await reload())) onEval(data.today);
+      onEval(data.today, await currentGeo());
     } catch (err) {
       toastError("ยังไม่ได้ตำแหน่ง", err instanceof Error ? err.message : undefined);
     }
@@ -627,7 +669,7 @@ function TodayCard({
           {busy ? <Loader2 size={30} className="animate-spin" aria-hidden /> : <Square size={30} strokeWidth={1.8} aria-hidden />}
           <span className="text-16 font-semibold">ฝึกเสร็จ</span>
         </button>
-        <p className="text-13 text-mut">กดเมื่อฝึกวันนี้เสร็จ แล้วประเมินต่อ</p>
+        <p className="text-13 text-mut">กดเมื่อฝึกเสร็จ → ประเมิน · ส่งแล้วจึงลงเวลาออก</p>
       </section>
     );
   }
@@ -667,12 +709,14 @@ function TodayCard({
 function EvalDay({
   data,
   date,
+  finish,
   act,
   onBack,
   onSaved,
 }: {
   data: TrainPortalData;
   date: string;
+  finish?: GeoPoint;
   act: Act;
   onBack: () => void;
   onSaved: () => Promise<void>;
@@ -681,6 +725,7 @@ function EvalDay({
   const [answers, setAnswers] = useState<EvalAnswers>(() => day?.answers ?? {});
   const [missing, setMissing] = useState<Set<string>>(new Set());
   const [sending, setSending] = useState(false);
+  const locked = requiredDay(data)?.date === date;
 
   async function submit() {
     const gaps = missingAnswers(data.form.questions, answers);
@@ -690,25 +735,27 @@ function EvalDay({
       return;
     }
     setSending(true);
-    const out = await act(
-      () => call("/eval", { body: { date, answers, formVersion: data.form.version } }),
-      "ส่งไม่สำเร็จ",
-    );
+    /* ลงเวลาออกก่อน (ประเมินได้เฉพาะวันที่ฝึกเสร็จ) — ประเมินพังหลังจากนี้ = วันนี้ค้างประเมิน หน้าหลักบังคับให้ส่งอยู่ดี */
+    const stamped = finish ? await act(() => call("/finish", { body: finish }), "ลงเวลาออกไม่สำเร็จ") : true;
+    const out = stamped
+      ? await act(() => call("/eval", { body: { date, answers, formVersion: data.form.version } }), "ส่งไม่สำเร็จ")
+      : null;
     setSending(false);
     if (out) {
-      toastSuccess("ส่งแล้ว");
+      toastSuccess(finish ? "ส่งแล้ว · ลงเวลาออกแล้ว" : "ส่งแล้ว");
       await onSaved();
-    }
+    } else if (stamped && finish) await onSaved();
   }
 
   return (
     <>
-      <BackButton onClick={onBack} label="กลับ" />
+      {locked ? null : <BackButton onClick={onBack} label="กลับ" />}
       <header className="flex flex-col gap-0.5">
         <h1 className="text-20 font-semibold text-ink">ประเมินการฝึก</h1>
         <p className="text-13 text-mut">
           {date === data.today ? "วันนี้" : shortDate(date)} · ฝึกวันที่ {day?.trainingDay ?? "–"}
         </p>
+        {finish ? <p className="text-13 font-medium text-primary">ส่งแบบประเมินแล้วจึงลงเวลาออก</p> : null}
       </header>
       <EvalQuestions
         questions={data.form.questions}
@@ -733,7 +780,7 @@ function EvalDay({
             className="btn-pri flex h-12 w-full items-center justify-center gap-2 text-15 font-semibold disabled:opacity-60"
           >
             {sending ? <Loader2 size={16} className="animate-spin" aria-hidden /> : null}
-            {day?.evaluated ? "บันทึกการแก้ไข" : "ส่ง"}
+            {day?.evaluated ? "บันทึกการแก้ไข" : finish ? "ส่ง + ลงเวลาออก" : "ส่ง"}
           </button>
         </div>
       </div>
