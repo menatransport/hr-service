@@ -660,7 +660,7 @@ export function ReasonCell({ candidate, onPatch, locked }: CellProps) {
                     traineeExit.value === "trial" ? "bg-warning/12 text-warning" : "bg-st-pink text-st-pink-ink"
                   }`}
                 >
-                  {traineeExit.label}
+                  {traineeExit.tag}
                 </span>
                 <span className="truncate text-mut">
                   {candidate.exitReasonNote.trim().slice(traineeExit.label.length + 1).trim()}
