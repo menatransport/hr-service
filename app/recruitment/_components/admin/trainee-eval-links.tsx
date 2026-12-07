@@ -44,7 +44,7 @@ export function TraineeEvalLinks({
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(`ลงเวลาฝึกงาน + ประเมินประจำวัน\n${url}`);
+      await navigator.clipboard.writeText(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
