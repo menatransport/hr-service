@@ -7,6 +7,7 @@ import { SummaryPanel, SummaryStat, SummaryStats } from "@/components/ui/summary
 import {
   EXIT_REASONS,
   LONG_TRAINEE_EXIT_LABEL,
+  LONG_TRAINEE_EXIT_TAG,
   STATUS_LABEL,
   TRIAL_EXIT_LABEL,
   traineeExitOfApplication,
@@ -237,7 +238,7 @@ export function CandidateInsights({
                   ? null
                   : sameSet(pickedReasons, [TRIAL_EXIT_LABEL])
                     ? 1
-                    : sameSet(pickedReasons, [LONG_TRAINEE_EXIT_LABEL])
+                    : sameSet(pickedReasons, [LONG_TRAINEE_EXIT_TAG])
                       ? 2
                       : sameSet(pickedReasons, APPLICANT_CANCEL_GROUPS)
                         ? 0
@@ -245,7 +246,7 @@ export function CandidateInsights({
               }
               onPick={(i) => {
                 pickStatus([STATUS_LABEL.cancelled]);
-                onFilter({ exitReason: i === 1 ? [TRIAL_EXIT_LABEL] : i === 2 ? [LONG_TRAINEE_EXIT_LABEL] : APPLICANT_CANCEL_GROUPS });
+                onFilter({ exitReason: i === 1 ? [TRIAL_EXIT_LABEL] : i === 2 ? [LONG_TRAINEE_EXIT_TAG] : APPLICANT_CANCEL_GROUPS });
               }}
             />
           ) : status === "training" && hubCounts ? (

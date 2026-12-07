@@ -327,6 +327,8 @@ export function exitReasonLabel(value: ExitReason): string {
 /** ชื่อกอง “ฝึก 1-2 วันออก” / “ฝึก > 2 วันออก” ในแท็บยกเลิก */
 export const TRIAL_EXIT_LABEL = TRAINEE_EXITS[0].label;
 export const LONG_TRAINEE_EXIT_LABEL = TRAINEE_EXITS[1].label;
+/** ชื่อกองในตัวกรองเหตุผล = `tag` (Bew 7 ธ.ค. 2569 — “ลาออก”) */
+export const LONG_TRAINEE_EXIT_TAG = TRAINEE_EXITS[1].tag;
 
 /**
  * ใบที่ยกเลิกตอนฝึกงาน (ฝึก 1-2 วัน / ฝึก > 2 วัน) — เก็บเป็นข้อ “อื่นๆ” + ข้อความ `<label>: <เหตุผล>`
@@ -344,7 +346,7 @@ export function isTrialExit(a: { exitReason: ExitReason; exitReasonNote: string 
 
 /** ชื่อกองสำหรับตัวกรอง/ยอดรวม — เหมือน `exitReasonLabel()` แต่แยกกองฝึกงานออกจาก “อื่นๆ” */
 export function exitReasonGroup(a: { exitReason: ExitReason; exitReasonNote: string }): string {
-  return traineeExitOfApplication(a)?.label ?? exitReasonLabel(a.exitReason);
+  return traineeExitOfApplication(a)?.tag ?? exitReasonLabel(a.exitReason);
 }
 
 /**
