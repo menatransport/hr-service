@@ -44,7 +44,9 @@ import {
   RESERVE_TEXT_MAX,
   STATUS_LABEL,
   TRAINEE_EXITS,
+  TRIAL_EXIT_LABEL,
   exitReasonText,
+  isTrialExit,
   type ApplicationStatus,
   type ApplicationSummary,
   type BlacklistHit,
@@ -650,8 +652,22 @@ export function ReasonCell({ candidate, onPatch, locked }: CellProps) {
             title={exitReasonText(candidate)}
             className="flex min-w-0 items-center gap-1.5 text-12-5"
           >
-            <CircleSlash size={12} strokeWidth={2} aria-hidden className="flex-none text-alert" />
-            <span className="truncate">{exitReasonText(candidate)}</span>
+            {/* ฝึก 1-2 วันออก = ป้ายแยกให้เห็นชัด ตามด้วยรายละเอียดที่พิมพ์ (Bew 7 ธ.ค. 2569) */}
+            {isTrialExit(candidate) ? (
+              <>
+                <span className="flex-none rounded-full bg-warning/12 px-1.5 py-px text-11-5 font-semibold text-warning">
+                  {TRIAL_EXIT_LABEL}
+                </span>
+                <span className="truncate text-mut">
+                  {candidate.exitReasonNote.trim().slice(TRIAL_EXIT_LABEL.length + 1).trim()}
+                </span>
+              </>
+            ) : (
+              <>
+                <CircleSlash size={12} strokeWidth={2} aria-hidden className="flex-none text-alert" />
+                <span className="truncate">{exitReasonText(candidate)}</span>
+              </>
+            )}
           </span>
         ) : (
           <span className="text-12 text-alert">ยังไม่ระบุเหตุผล</span>

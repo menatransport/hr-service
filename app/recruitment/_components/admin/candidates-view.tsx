@@ -91,8 +91,10 @@ import {
 } from "@/app/recruitment/_lib/form";
 import {
   STATUS_LABEL,
-  exitReasonLabel,
+  TRIAL_EXIT_LABEL,
+  exitReasonGroup,
   exitReasonText,
+  isTrialExit,
   type AnswerMap,
   type Application,
   type DocumentData,
@@ -437,11 +439,12 @@ const COLUMNS = [
           : "ยังไม่ระบุเหตุผล"
         : "—",
     /* ติ๊กกรองเป็นชื่อกอง ไม่ใช่ข้อความที่พิมพ์เอง — ข้อ “อื่นๆ” ทุกใบรวมเป็นติ๊กเดียว
-       และตรงกับแถบ “เหตุผลที่ยกเลิก” บนแถบสรุปที่กรองด้วยชื่อกองเหมือนกัน */
+       และตรงกับแถบ “เหตุผลที่ยกเลิก” บนแถบสรุปที่กรองด้วยชื่อกองเหมือนกัน
+       · “ฝึก 1-2 วันออก” แยกเป็นกองของตัวเอง (Bew 7 ธ.ค. 2569) */
     facet: (a: Row) =>
       a.status === "cancelled"
         ? a.exitReason
-          ? exitReasonLabel(a.exitReason)
+          ? exitReasonGroup(a)
           : "ยังไม่ระบุเหตุผล"
         : "—",
   },
@@ -1059,6 +1062,16 @@ export function CandidatesView({
   const cancelMonthLabel = `${THAI_MONTHS_SHORT[Number(cancelMonth.slice(5, 7)) - 1]} ${Number(cancelMonth.slice(0, 4)) + 543}`;
   const monthFilter = showReason ? cancelMonth : "";
 
+  /** ฝึก 1-2 วันออก ของเดือนที่เลือก — ปุ่มนับคนบนแถบเดือน กดแล้วกรองกองนี้ (Bew 7 ธ.ค. 2569) */
+  const trialCount = useMemo(
+    () =>
+      showReason
+        ? enriched.filter((a) => a.status === "cancelled" && isTrialExit(a) && bangkokMonth(a.cancelledAt) === cancelMonth).length
+        : 0,
+    [enriched, showReason, cancelMonth],
+  );
+  const trialOnly = filters.exitReason?.length === 1 && filters.exitReason[0] === TRIAL_EXIT_LABEL;
+
   const columns = useMemo(
     () =>
       showTrainee
@@ -1428,6 +1441,22 @@ export function CandidatesView({
                 <ChevronRight size={15} strokeWidth={1.9} aria-hidden />
               </MonthStep>
             </div>
+          ) : null}
+          {showReason ? (
+            <button
+              type="button"
+              aria-pressed={trialOnly}
+              onClick={() => setFilters((prev) => ({ ...prev, exitReason: trialOnly ? [] : [TRIAL_EXIT_LABEL] }))}
+              title={trialOnly ? "กดอีกครั้งเพื่อดูทุกเหตุผล" : `ดูเฉพาะ ${TRIAL_EXIT_LABEL}`}
+              className={`flex h-8 flex-none cursor-pointer items-center gap-2 rounded-selector border px-3 text-12-5 transition-colors ${
+                trialOnly
+                  ? "border-warning/60 bg-warning/12 text-ink"
+                  : "border-line bg-base-100 text-mut hover:border-ink/30 hover:text-ink"
+              }`}
+            >
+              {TRIAL_EXIT_LABEL}
+              <span className={`font-semibold tabular-nums ${trialCount ? "text-warning" : ""}`}>{trialCount} คน</span>
+            </button>
           ) : null}
           <SearchField
             value={query}

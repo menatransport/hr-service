@@ -322,6 +322,22 @@ export function exitReasonLabel(value: ExitReason): string {
   return EXIT_REASONS.find((r) => r.value === value)?.label ?? "—";
 }
 
+/** ชื่อกอง “ฝึก 1-2 วันออก” ในแท็บยกเลิก */
+export const TRIAL_EXIT_LABEL = TRAINEE_EXITS[0].label;
+
+/**
+ * ใบที่ยกเลิกด้วย “ฝึก 1-2 วันออก” — เก็บเป็นข้อ “อื่นๆ” + ข้อความ `<label>: <เหตุผล>` (ดู PATCH ใบสมัคร)
+ * แยกเป็นกองของตัวเองในแท็บยกเลิก ไม่ปนกับ “อื่นๆ” (Bew 7 ธ.ค. 2569)
+ */
+export function isTrialExit(a: { exitReason: ExitReason; exitReasonNote: string }): boolean {
+  return a.exitReason === OTHER_EXIT_REASON && a.exitReasonNote.trim().startsWith(`${TRIAL_EXIT_LABEL}:`);
+}
+
+/** ชื่อกองสำหรับตัวกรอง/ยอดรวม — เหมือน `exitReasonLabel()` แต่แยก “ฝึก 1-2 วันออก” ออกจาก “อื่นๆ” */
+export function exitReasonGroup(a: { exitReason: ExitReason; exitReasonNote: string }): string {
+  return isTrialExit(a) ? TRIAL_EXIT_LABEL : exitReasonLabel(a.exitReason);
+}
+
 /**
  * เหตุผลที่อ่านออกสำหรับขึ้นจอ — ข้อ “อื่นๆ” ขึ้นข้อความที่พิมพ์ไว้แทนคำว่า “อื่นๆ”
  * · ใช้ `exitReasonLabel()` ตรง ๆ เฉพาะที่ต้องการชื่อกอง (ตัวกรอง · ยอดรวม)
