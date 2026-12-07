@@ -308,8 +308,9 @@ export function isExitReason(v: unknown): v is ExitReason {
  * (`registryExcluded`) — ดู `exitTrainee()`
  */
 export const TRAINEE_EXITS = [
-  /* เหลือข้อเดียว — ลาออก/ปลดของคนฝึกงานใช้เหตุผลทั่วไป (Bew 21 พ.ย. 2569) · โครงเป็นรายการไว้เผื่อเพิ่มข้อ */
   { value: "trial", label: "ฝึก 1-2 วันออก", code: "ลอ", outcome: "trial_exit", hint: "ไม่บันทึกเก็บในทะเบียนประวัติ" },
+  /* ฝึกเกิน 2 วันแล้วลาออก (Bew 7 ธ.ค. 2569) — ผลสิ้นสุด RC “ลาออก” = บันทึกพ้นสภาพในทะเบียนตามปกติ */
+  { value: "long", label: "ฝึก > 2 วันออก", code: "ลอ", outcome: "resigned", hint: "บันทึกลาออกในทะเบียนประวัติ" },
 ] as const;
 
 export type TraineeExitKind = (typeof TRAINEE_EXITS)[number]["value"];
@@ -322,20 +323,27 @@ export function exitReasonLabel(value: ExitReason): string {
   return EXIT_REASONS.find((r) => r.value === value)?.label ?? "—";
 }
 
-/** ชื่อกอง “ฝึก 1-2 วันออก” ในแท็บยกเลิก */
+/** ชื่อกอง “ฝึก 1-2 วันออก” / “ฝึก > 2 วันออก” ในแท็บยกเลิก */
 export const TRIAL_EXIT_LABEL = TRAINEE_EXITS[0].label;
+export const LONG_TRAINEE_EXIT_LABEL = TRAINEE_EXITS[1].label;
 
 /**
- * ใบที่ยกเลิกด้วย “ฝึก 1-2 วันออก” — เก็บเป็นข้อ “อื่นๆ” + ข้อความ `<label>: <เหตุผล>` (ดู PATCH ใบสมัคร)
- * แยกเป็นกองของตัวเองในแท็บยกเลิก ไม่ปนกับ “อื่นๆ” (Bew 7 ธ.ค. 2569)
+ * ใบที่ยกเลิกตอนฝึกงาน (ฝึก 1-2 วัน / ฝึก > 2 วัน) — เก็บเป็นข้อ “อื่นๆ” + ข้อความ `<label>: <เหตุผล>`
+ * (ดู PATCH ใบสมัคร) · แยกเป็นกองของตัวเองในแท็บยกเลิก ไม่ปนกับ “อื่นๆ” (Bew 7 ธ.ค. 2569)
  */
-export function isTrialExit(a: { exitReason: ExitReason; exitReasonNote: string }): boolean {
-  return a.exitReason === OTHER_EXIT_REASON && a.exitReasonNote.trim().startsWith(`${TRIAL_EXIT_LABEL}:`);
+export function traineeExitOfApplication(a: { exitReason: ExitReason; exitReasonNote: string }) {
+  if (a.exitReason !== OTHER_EXIT_REASON) return null;
+  const note = a.exitReasonNote.trim();
+  return TRAINEE_EXITS.find((e) => note.startsWith(`${e.label}:`)) ?? null;
 }
 
-/** ชื่อกองสำหรับตัวกรอง/ยอดรวม — เหมือน `exitReasonLabel()` แต่แยก “ฝึก 1-2 วันออก” ออกจาก “อื่นๆ” */
+export function isTrialExit(a: { exitReason: ExitReason; exitReasonNote: string }): boolean {
+  return traineeExitOfApplication(a)?.value === "trial";
+}
+
+/** ชื่อกองสำหรับตัวกรอง/ยอดรวม — เหมือน `exitReasonLabel()` แต่แยกกองฝึกงานออกจาก “อื่นๆ” */
 export function exitReasonGroup(a: { exitReason: ExitReason; exitReasonNote: string }): string {
-  return isTrialExit(a) ? TRIAL_EXIT_LABEL : exitReasonLabel(a.exitReason);
+  return traineeExitOfApplication(a)?.label ?? exitReasonLabel(a.exitReason);
 }
 
 /**

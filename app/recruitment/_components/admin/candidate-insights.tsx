@@ -5,9 +5,11 @@ import { useMemo } from "react";
 import type { SortDir } from "@/components/ui/column-menu";
 import { SummaryPanel, SummaryStat, SummaryStats } from "@/components/ui/summary-panel";
 import {
+  EXIT_REASONS,
+  LONG_TRAINEE_EXIT_LABEL,
   STATUS_LABEL,
   TRIAL_EXIT_LABEL,
-  isTrialExit,
+  traineeExitOfApplication,
   type ApplicationStatus,
   type ApplicationSummary,
 } from "@/app/recruitment/_lib/types";
@@ -133,6 +135,8 @@ export function CandidateInsights({
   onClearAll,
   hubCounts = null,
   handoverCount = 0,
+  cancelMonth = "",
+  cancelMonthLabel = "",
   view = null,
   onView,
 }: {
@@ -147,6 +151,9 @@ export function CandidateInsights({
   hubCounts?: Record<HubView, number> | null;
   /** ใบสมัคร “ฝึกงาน” ที่ RC ลง `ร` แล้ว (รอรับรถ) — ครึ่งขวาของการ์ดฝึกงาน · นับจากแถวชุดเดียวกับตาราง */
   handoverCount?: number;
+  /** `YYYY-MM` — การ์ดยกเลิกนับเฉพาะใบที่ยกเลิกในเดือนนี้ (ตามลูกศรเดือนของมุมมองยกเลิก) · ว่าง = ทุกเดือน */
+  cancelMonth?: string;
+  cancelMonthLabel?: string;
   /** การ์ดฝั่งติดตามพนักงานใหม่ที่เปิดอยู่ — เปิดอยู่ = การ์ดสถานะไม่ active */
   view?: HubView | null;
   onView?: (view: HubView) => void;
@@ -157,8 +164,18 @@ export function CandidateInsights({
     for (const row of rows) map.set(row.status, (map.get(row.status) ?? 0) + 1);
     return map;
   }, [rows]);
-  /** ใบยกเลิกที่เป็น “ฝึก 1-2 วันออก” — ครึ่งขวาของการ์ดยกเลิก (Bew 7 ธ.ค. 2569) */
-  const trialCount = useMemo(() => rows.filter((r) => r.status === "cancelled" && isTrialExit(r)).length, [rows]);
+  /** ใบยกเลิกตอนฝึกงาน — ฝึก 1-2 วัน / ฝึก > 2 วัน แยกช่องในการ์ดยกเลิก (Bew 7 ธ.ค. 2569) */
+  const exitCount = useMemo(() => {
+    const out = { all: 0, trial: 0, long: 0 };
+    for (const r of rows) {
+      if (r.status !== "cancelled" || (cancelMonth && bangkokMonth(r.cancelledAt) !== cancelMonth)) continue;
+      out.all += 1;
+      const kind = traineeExitOfApplication(r)?.value;
+      if (kind) out[kind] += 1;
+    }
+    return out;
+  }, [rows, cancelMonth]);
+  const pickedReasons = filters.exitReason ?? [];
 
   const pickedStatus = filters.status ?? [];
 
@@ -176,7 +193,7 @@ export function CandidateInsights({
 
   return (
     <SummaryPanel label="สรุปใบสมัครตามสถานะ" className="flex-none">
-      <SummaryStats className={hubCounts ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-9" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-7"}>
+      <SummaryStats className={hubCounts ? "grid-cols-2 sm:grid-cols-4 lg:grid-cols-10" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-8"}>
         {/* ยอดรวมไม่ใช่ตัวกรอง (29 ก.ย. 2026) — ไม่มีมุมมอง “ทั้งหมด” ดู `DEFAULT_FILTERS`
             · **ตอนกรองอยู่ช่องนี้กลายเป็นปุ่ม “ล้างตัวกรอง”** (14 ต.ค. 2026) แทนแถวปุ่มเหนือตาราง
             ไม่ได้กรองอยู่ = ไม่ส่ง `onClick` = กล่องเฉย ๆ */}
@@ -192,22 +209,43 @@ export function CandidateInsights({
         />
         {PIPELINE.map((status) =>
           status === "cancelled" ? (
+            /* สามช่อง: ผู้สมัครยกเลิก (ทุกเหตุผลที่ไม่ใช่ตอนฝึกงาน) | ฝึก 1-2 วัน | ฝึก > 2 วัน (Bew 7 ธ.ค. 2569) */
             <SplitCard
               key={status}
-              label="ยกเลิก แยกฝึก 1-2 วันออก"
+              label="ยกเลิก แยกผู้สมัคร · ฝึก 1-2 วัน · ฝึก > 2 วัน"
               tone="alert"
-              left={{ label: STATUS_LABEL.cancelled, value: Math.max(0, (count.get("cancelled") ?? 0) - trialCount), bar: "bg-alert", title: "ดูยกเลิกทุกเหตุผล" }}
-              right={{ label: "ฝึก 1-2 วัน", value: trialCount, bar: "bg-warning", tint: "bg-warning/10", title: `ดูเฉพาะ${TRIAL_EXIT_LABEL}` }}
+              caption={cancelMonthLabel}
+              className="col-span-2"
+              halves={[
+                {
+                  label: "ผู้สมัครยกเลิก",
+                  value: Math.max(0, exitCount.all - exitCount.trial - exitCount.long),
+                  bar: "bg-alert",
+                  title: "ดูผู้สมัครที่ยกเลิก (ไม่นับคนที่ออกระหว่างฝึกงาน)",
+                },
+                { label: "ฝึก 1-2 วัน ออก", value: exitCount.trial, bar: "bg-warning", tint: "bg-warning/10", title: `ดูเฉพาะ${TRIAL_EXIT_LABEL}` },
+                {
+                  label: "ฝึก > 2 วัน ออก",
+                  value: exitCount.long,
+                  bar: "bg-st-pink-ink",
+                  tint: "bg-st-pink/60",
+                  title: `ดูเฉพาะ${LONG_TRAINEE_EXIT_LABEL} (ลาออกหลังฝึกงานเกิน 2 วัน)`,
+                },
+              ]}
               picked={
                 view || !sameSet(pickedStatus, [STATUS_LABEL.cancelled])
                   ? null
-                  : sameSet(filters.exitReason ?? [], [TRIAL_EXIT_LABEL])
-                    ? "right"
-                    : "left"
+                  : sameSet(pickedReasons, [TRIAL_EXIT_LABEL])
+                    ? 1
+                    : sameSet(pickedReasons, [LONG_TRAINEE_EXIT_LABEL])
+                      ? 2
+                      : sameSet(pickedReasons, APPLICANT_CANCEL_GROUPS)
+                        ? 0
+                        : null
               }
-              onPick={(half) => {
+              onPick={(i) => {
                 pickStatus([STATUS_LABEL.cancelled]);
-                if (half === "right") onFilter({ exitReason: [TRIAL_EXIT_LABEL] });
+                onFilter({ exitReason: i === 1 ? [TRIAL_EXIT_LABEL] : i === 2 ? [LONG_TRAINEE_EXIT_LABEL] : APPLICANT_CANCEL_GROUPS });
               }}
             />
           ) : status === "training" && hubCounts ? (
@@ -217,21 +255,23 @@ export function CandidateInsights({
               key={status}
               label="ฝึกงาน แยกรอรับรถ"
               tone="primary"
-              left={{
-                label: STATUS_LABEL.training,
-                value: Math.max(0, (count.get("training") ?? 0) - handoverCount),
-                bar: "bg-st-live-ink",
-                title: "ดูฝึกงานและรอรับรถในตารางเดียวกัน — เปลี่ยนเป็นรอรับรถด้วยรหัส “ร” ในแท็บสถานะฝึกงาน",
-              }}
-              right={{ label: WAIT_HANDOVER_LABEL, value: handoverCount, bar: "bg-st-violet-ink", tint: "bg-st-violet-ink/8", title: `ดูเฉพาะ${WAIT_HANDOVER_LABEL}` }}
+              halves={[
+                {
+                  label: STATUS_LABEL.training,
+                  value: Math.max(0, (count.get("training") ?? 0) - handoverCount),
+                  bar: "bg-st-live-ink",
+                  title: "ดูฝึกงานและรอรับรถในตารางเดียวกัน — เปลี่ยนเป็นรอรับรถด้วยรหัส “ร” ในแท็บสถานะฝึกงาน",
+                },
+                { label: WAIT_HANDOVER_LABEL, value: handoverCount, bar: "bg-st-violet-ink", tint: "bg-st-violet-ink/8", title: `ดูเฉพาะ${WAIT_HANDOVER_LABEL}` },
+              ]}
               picked={
                 view || pickedStatus.length === 0 || !pickedStatus.every((l) => TRAINING_VIEW_LABELS.includes(l))
                   ? null
                   : sameSet(pickedStatus, [WAIT_HANDOVER_LABEL])
-                    ? "right"
-                    : "left"
+                    ? 1
+                    : 0
               }
-              onPick={(half) => pickStatus(half === "right" ? [WAIT_HANDOVER_LABEL] : TRAINING_VIEW_LABELS)}
+              onPick={(i) => pickStatus(i === 1 ? [WAIT_HANDOVER_LABEL] : TRAINING_VIEW_LABELS)}
             />
           ) : isHubView(status) ? (
             hubCounts ? (
@@ -270,68 +310,89 @@ export function CandidateInsights({
   );
 }
 
+const bangkokMonth = (iso: string) => (iso ? new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 7) : "");
+
 type SplitHalf = { label: string; value: number; bar: string; tint?: string; title: string };
 
 /**
- * การ์ดแบ่งครึ่งในช่องเดียว — ยกเลิก | ฝึก 1-2 วันออก · ฝึกงาน | รอรับรถ (Bew 7 ธ.ค. 2569)
- * · แต่ละครึ่งกดกรองได้เอง · แถบล่าง = สัดส่วนสองกลุ่ม · หน้าตาเดียวกับ `SummaryStat` แบบ `compact`
+ * ชื่อกองเหตุผล (ตัวกรอง `exitReason`) ของ “ผู้สมัครยกเลิก” = ทุกกองยกเว้นกองฝึกงาน
+ * — ต้องตรงกับ `facet` ของคอลัมน์เหตุผลใน `candidates-view.tsx`
+ */
+const APPLICANT_CANCEL_GROUPS = [...EXIT_REASONS.map((r) => r.label), "ยังไม่ระบุเหตุผล"];
+
+/**
+ * การ์ดแบ่งช่อง — ยกเลิก: ผู้สมัคร | ฝึก 1-2 วัน | ฝึก > 2 วัน · ฝึกงาน | รอรับรถ (Bew 7 ธ.ค. 2569)
+ * · แต่ละช่องกดกรองได้เอง · แถบล่าง = สัดส่วนแต่ละกลุ่ม · หน้าตาเดียวกับ `SummaryStat` แบบ `compact`
  */
 function SplitCard({
   label,
   tone,
-  left,
-  right,
+  halves,
   picked,
   onPick,
+  caption = "",
+  className = "",
 }: {
   label: string;
+  /** ป้ายมุมขวาล่าง เช่นเดือนที่นับ */
+  caption?: string;
   tone: "alert" | "primary";
-  left: SplitHalf;
-  right: SplitHalf;
-  picked: "left" | "right" | null;
-  onPick: (half: "left" | "right") => void;
+  halves: SplitHalf[];
+  picked: number | null;
+  onPick: (index: number) => void;
+  className?: string;
 }) {
-  const total = left.value + right.value;
-  const rightShare = total ? (right.value / total) * 100 : 0;
+  const total = halves.reduce((sum, h) => sum + h.value, 0);
   const ring = tone === "alert" ? "ring-alert/45" : "ring-primary/45";
   const top = tone === "alert" ? "bg-alert" : "bg-primary";
-
-  const half = (key: "left" | "right", h: SplitHalf, extra = "") => (
-    <button
-      type="button"
-      onClick={() => onPick(key)}
-      aria-pressed={picked === key}
-      title={h.title}
-      className={`relative flex min-w-0 cursor-pointer flex-col gap-1.5 px-2.5 py-2.5 text-left transition-colors ${
-        picked === key ? (key === "right" && h.tint ? h.tint : tone === "alert" ? "bg-alert/6" : "bg-primary/6") : "hover:bg-base-200/60"
-      } ${extra}`}
-    >
-      <span className="flex items-center gap-1.5 text-11-5 text-mut">
-        <span aria-hidden className={`size-2 flex-none rounded-full ${h.bar}`} />
-        <span className="min-w-0 truncate">{h.label}</span>
-      </span>
-      <span className="flex items-baseline gap-1">
-        <span key={h.value} className="animate-fade-in font-mono text-18 leading-none font-semibold text-ink tabular-nums">
-          {h.value.toLocaleString("th-TH")}
-        </span>
-        <span className="text-12 text-mut">คน</span>
-      </span>
-      {picked === key ? <span aria-hidden className={`absolute inset-x-0 top-0 h-0.5 ${key === "right" ? h.bar : top}`} /> : null}
-    </button>
-  );
+  const cols = halves.length === 3 ? "grid-cols-3" : "grid-cols-2";
 
   return (
-    <div role="group" aria-label={label} className={`relative grid grid-cols-2 overflow-hidden bg-base-100 ${picked ? `ring-2 ring-inset ${ring}` : ""}`}>
-      {half("left", left)}
-      {half("right", right, "border-l border-dashed border-line-strong")}
+    <div
+      role="group"
+      aria-label={label}
+      className={`relative grid ${cols} overflow-hidden bg-base-100 ${picked !== null ? `ring-2 ring-inset ${ring}` : ""} ${className}`}
+    >
+      {caption ? (
+        <span className="pointer-events-none absolute right-2 bottom-2.5 z-10 rounded-full bg-base-200 px-1.5 py-px text-10-5 font-medium text-mut tabular-nums">
+          {caption}
+        </span>
+      ) : null}
+      {halves.map((h, i) => (
+        <button
+          key={h.label}
+          type="button"
+          onClick={() => onPick(i)}
+          aria-pressed={picked === i}
+          title={h.title}
+          className={`relative flex min-w-0 cursor-pointer flex-col gap-1.5 px-2.5 py-2.5 text-left transition-colors ${
+            picked === i ? (i > 0 && h.tint ? h.tint : tone === "alert" ? "bg-alert/6" : "bg-primary/6") : "hover:bg-base-200/60"
+          } ${i > 0 ? "border-l border-dashed border-line-strong" : ""}`}
+        >
+          <span className="flex items-center gap-1.5 text-11-5 text-mut">
+            <span aria-hidden className={`size-2 flex-none rounded-full ${h.bar}`} />
+            <span className="min-w-0 truncate">{h.label}</span>
+          </span>
+          <span className="flex items-baseline gap-1">
+            <span key={h.value} className="animate-fade-in font-mono text-18 leading-none font-semibold text-ink tabular-nums">
+              {h.value.toLocaleString("th-TH")}
+            </span>
+            <span className="text-12 text-mut">คน</span>
+          </span>
+          {picked === i ? <span aria-hidden className={`absolute inset-x-0 top-0 h-0.5 ${i > 0 ? h.bar : top}`} /> : null}
+        </button>
+      ))}
 
       <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 flex h-[3px] bg-base-200">
-        {total ? (
-          <>
-            <span className={`h-full transition-[width] duration-700 ease-out ${left.bar}`} style={{ width: `${100 - rightShare}%` }} />
-            <span className={`h-full transition-[width] duration-700 ease-out ${right.bar}`} style={{ width: `${rightShare}%` }} />
-          </>
-        ) : null}
+        {total
+          ? halves.map((h) => (
+              <span
+                key={h.label}
+                className={`h-full transition-[width] duration-700 ease-out ${h.bar}`}
+                style={{ width: `${(h.value / total) * 100}%` }}
+              />
+            ))
+          : null}
       </span>
     </div>
   );

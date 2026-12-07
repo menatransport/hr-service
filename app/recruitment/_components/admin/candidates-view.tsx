@@ -2,7 +2,7 @@
 
 import { PhotoPreview } from "@/components/ui/photo-preview";
 import { mediaThumbUrl } from "@/lib/media";
-import { Fragment, useCallback, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import Link from "next/link";
 import {
   ArrowLeftRight,
@@ -1059,6 +1059,10 @@ export function CandidatesView({
   const cancelMonthAt = cancelMonths.indexOf(cancelMonth);
   const cancelMonthLabel = `${THAI_MONTHS_SHORT[Number(cancelMonth.slice(5, 7)) - 1]} ${Number(cancelMonth.slice(0, 4)) + 543}`;
   const monthFilter = showReason ? cancelMonth : "";
+  /* ออกจากมุมมองยกเลิก = กลับเป็นเดือนนี้เสมอ — การ์ดยกเลิกนับตามเดือนนี้ (Bew 7 ธ.ค. 2569) */
+  useEffect(() => {
+    if (!showReason) setCancelMonth(thisMonth);
+  }, [showReason, thisMonth]);
 
   const columns = useMemo(
     () =>
@@ -1355,6 +1359,8 @@ export function CandidatesView({
         }}
         hubCounts={hubCounts}
         handoverCount={handoverCount}
+        cancelMonth={cancelMonth}
+        cancelMonthLabel={cancelMonthLabel}
         view={view}
         onView={pickView}
       />

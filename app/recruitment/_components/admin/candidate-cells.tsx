@@ -44,9 +44,8 @@ import {
   RESERVE_TEXT_MAX,
   STATUS_LABEL,
   TRAINEE_EXITS,
-  TRIAL_EXIT_LABEL,
   exitReasonText,
-  isTrialExit,
+  traineeExitOfApplication,
   type ApplicationStatus,
   type ApplicationSummary,
   type BlacklistHit,
@@ -365,7 +364,7 @@ function CancelPrompt({
 }) {
   const [reason, setReason] = useState<ExitReason>(candidate.exitReason);
   const [note, setNote] = useState(candidate.exitReasonNote);
-  /* คนฝึกงาน: ข้อ “ฝึก 1-2 วันออก” อยู่ในรายการเหตุผล (Bew 21 พ.ย. 2569) — เลือกแล้วถามวันที่ + เหตุผล */
+  /* คนฝึกงาน: ข้อ “ฝึก 1-2 วันออก” + “ฝึก > 2 วันออก” (7 ธ.ค. 2569) อยู่ในรายการเหตุผล (Bew 21 พ.ย. 2569) — เลือกแล้วถามวันที่ + เหตุผล */
   const trainee = candidate.status === "training";
   const today = todayInBangkok();
   const [exitKind, setExitKind] = useState<TraineeExitKind | "">("");
@@ -449,7 +448,7 @@ function CancelPrompt({
                       if (!on) setReason("");
                     }}
                     aria-pressed={on}
-                    className={`${reasonButton(on)} sm:col-span-2`}
+                    className={reasonButton(on)}
                   >
                     <Check
                       size={13}
@@ -597,7 +596,7 @@ function CancelPrompt({
   );
 }
 
-/** ฝึก 1-2 วันออก — ส่งไปกับ PATCH (`traineeExit`) · ดู `exitTrainee()` */
+/** ฝึก 1-2 วันออก / ฝึก > 2 วันออก — ส่งไปกับ PATCH (`traineeExit`) · ดู `exitTrainee()` */
 interface TraineeExitInput {
   kind: TraineeExitKind;
   dateISO: string;
@@ -627,6 +626,7 @@ const BLACKLIST_CHOICES = [
  */
 export function ReasonCell({ candidate, onPatch, locked }: CellProps) {
   const [saving, setSaving] = useState(false);
+  const traineeExit = traineeExitOfApplication(candidate);
 
   async function apply(value: ExitReason, note: string) {
     if (value === candidate.exitReason && note === candidate.exitReasonNote) return;
@@ -652,14 +652,18 @@ export function ReasonCell({ candidate, onPatch, locked }: CellProps) {
             title={exitReasonText(candidate)}
             className="flex min-w-0 items-center gap-1.5 text-12-5"
           >
-            {/* ฝึก 1-2 วันออก = ป้ายแยกให้เห็นชัด ตามด้วยรายละเอียดที่พิมพ์ (Bew 7 ธ.ค. 2569) */}
-            {isTrialExit(candidate) ? (
+            {/* ฝึก 1-2 วันออก / ฝึก > 2 วันออก = ป้ายแยกให้เห็นชัด ตามด้วยรายละเอียดที่พิมพ์ (Bew 7 ธ.ค. 2569) */}
+            {traineeExit ? (
               <>
-                <span className="flex-none rounded-full bg-warning/12 px-1.5 py-px text-11-5 font-semibold text-warning">
-                  {TRIAL_EXIT_LABEL}
+                <span
+                  className={`flex-none rounded-full px-1.5 py-px text-11-5 font-semibold ${
+                    traineeExit.value === "trial" ? "bg-warning/12 text-warning" : "bg-st-pink text-st-pink-ink"
+                  }`}
+                >
+                  {traineeExit.label}
                 </span>
                 <span className="truncate text-mut">
-                  {candidate.exitReasonNote.trim().slice(TRIAL_EXIT_LABEL.length + 1).trim()}
+                  {candidate.exitReasonNote.trim().slice(traineeExit.label.length + 1).trim()}
                 </span>
               </>
             ) : (
