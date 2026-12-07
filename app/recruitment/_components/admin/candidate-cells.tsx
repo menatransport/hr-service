@@ -510,7 +510,7 @@ function CancelPrompt({
             </div>
             {exitDateBad ? <p className="text-12 text-alert">วันที่ออกต้องไม่เกินวันนี้</p> : null}
             <p className="text-11-5 leading-relaxed text-mut">
-              ระบบลง “{exitPicked.code}” ในแท็บสถานะฝึกงาน · ปิดผลสิ้นสุด RC · ไม่เก็บคนนี้ในทะเบียนประวัติ
+              ระบบลง “{exitPicked.code}” ในแท็บสถานะฝึกงาน · ปิดผลสิ้นสุด RC · {exitPicked.value === "trial" ? "ไม่เก็บคนนี้ในทะเบียนประวัติ" : "บันทึกลาออกในทะเบียนประวัติ"}
             </p>
           </div>
         ) : null}
