@@ -705,6 +705,16 @@
   }
 }
 
+/* แถบนับถอยหลังของการ์ดแจ้งเตือนหน้าผู้สมัคร (`activity-bell.tsx`) */
+@keyframes toast-bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
 @keyframes pop-in {
   from {
     opacity: 0;

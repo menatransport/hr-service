@@ -1,5 +1,6 @@
 
 import { AdminNavList } from "@/app/recruitment/_components/admin/admin-nav";
+import { ActivityBell } from "@/app/recruitment/_components/admin/activity-bell";
 import { FormQuestionsAction } from "@/app/recruitment/_components/admin/form-questions-dialog";
 import { IdentityProvider } from "@/components/auth/identity-provider";
 import { AppShell } from "@/components/shell/app-shell";
@@ -16,6 +17,7 @@ import { getDeskIdentity } from "@/lib/auth/session";
  * เอามาแขวนที่นี่จะได้ตัวเลขที่คนใช้หน้านี้ไม่ต้องสนใจ และทุกหน้าต้องรอ NCAC ก่อนวาดแถบบน
  *
  * ปุ่ม “ดูหน้าสมัครงาน” · “จัดการคำถามฟอร์มสมัคร” ขึ้นเฉพาะหน้าผู้สมัคร (`FormQuestionsAction`)
+ * · หน้าผู้สมัครมีกระดิ่งของตัวเอง (`ActivityBell` — ใบใหม่ · สถานะ · ฝึกงาน ไม่ใช่คำร้อง NCAC · 7 ธ.ค. 2569)
  *
  * `proxy.ts` ครอบ `/recruitment/admin/:path*` ไว้แล้ว ทุกหน้าใต้กรอบนี้จึงมี session แน่นอน
  */
@@ -36,7 +38,12 @@ export default async function RecruitmentAdminLayout({
         }}
         systemLabel="ศูนย์กลางสรรหา"
         fallback={<AdminNavList />}
-        actions={<FormQuestionsAction />}
+        actions={
+          <>
+            <FormQuestionsAction />
+            <ActivityBell />
+          </>
+        }
       >
         {children}
       </AppShell>

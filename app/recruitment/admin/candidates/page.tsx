@@ -63,6 +63,8 @@ export default async function CandidatesPage({
     <div className="animate-rise">
       {hub ? (
         <CandidatesScreen
+          /* กดรายการในกระดิ่ง = `?ref=` ใหม่ → ตั้งต้นหน้าใหม่ให้เปิดใบนั้น */
+          key={ref}
           hub={hub}
           initialView={view}
           initialTraining={params.view === "handover"}
