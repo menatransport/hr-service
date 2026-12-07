@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { ObjectId, type Collection } from "mongodb";
+import { after } from "next/server";
 
 import { hrCol } from "@/lib/db";
 import { mediaUrl } from "@/lib/media";
@@ -13,6 +14,7 @@ import { getTraineeRecord, getTrainingRecords } from "./requisitions/onboarding-
 import { stageOf, trainingStart } from "./requisitions/onboarding";
 import type { OnboardingRecord } from "./requisitions/onboarding";
 import { positionLabel } from "./requisitions/types";
+import { notifyTrainStart } from "./train-chat-notify";
 import { getPublishedForm } from "./trainee-eval-form-store";
 import { evalsOfPerson, saveEval } from "./trainee-eval-store";
 import { EVAL_RATE_PER_HOUR, visibleQuestions } from "./trainee-eval";
@@ -309,7 +311,7 @@ export async function checkIn(
   form: FormData | null,
   meta: { ip: string; userAgent: string },
 ): Promise<{ startAt: string }> {
-  const { session } = await mustResolve(token);
+  const { session, record, trainingDates } = await mustResolve(token);
   const photo = form?.get("photo");
   const geo = parseGeo({ lat: form?.get("lat"), lng: form?.get("lng"), acc: form?.get("acc") });
   if (!(photo instanceof File) || !photo.size) throw new RecruitmentError("ถ่ายรูปก่อนเริ่มฝึก");
@@ -344,6 +346,25 @@ export async function checkIn(
     if ((err as { code?: number }).code === 11000) throw new RecruitmentError("วันนี้ลงเวลาเริ่มฝึกไปแล้ว");
     throw err;
   }
+
+  /* แจ้ง Google Chat หลังตอบคนขับไปแล้ว — Chat ช้า/ล่มไม่หน่วงการลงเวลา */
+  after(async () => {
+    const app = (await readApps([session.applicationId]).catch(() => null))?.get(session.applicationId);
+    await notifyTrainStart({
+      requisitionId: session.requisitionId,
+      ref: record.match?.ref ?? "",
+      name: nameOf(record),
+      nickname: app?.nickname ?? "",
+      position: positionLabel(record),
+      plant: record.plant,
+      trainer: record.trainer?.name ?? "",
+      trainingDay: dayNumber(trainingDates, date),
+      date,
+      startAt,
+      geo,
+      photoKey,
+    });
+  });
   return { startAt };
 }
 
