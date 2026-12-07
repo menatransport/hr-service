@@ -225,7 +225,7 @@ export function CandidateInsights({
                 },
                 { label: "ฝึก 1-2 วัน ออก", value: exitCount.trial, bar: "bg-warning", tint: "bg-warning/10", title: `ดูเฉพาะ${TRIAL_EXIT_LABEL}` },
                 {
-                  label: "ฝึก > 2 วัน ออก",
+                  label: "ลาออก",
                   value: exitCount.long,
                   bar: "bg-st-pink-ink",
                   tint: "bg-st-pink/60",
