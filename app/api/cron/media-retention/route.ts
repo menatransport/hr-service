@@ -3,10 +3,12 @@ import { NextResponse } from "next/server";
 
 import { fail, ok } from "@/app/api/_lib/respond";
 import { purgeResignedDriverMedia } from "@/app/recruitment/_lib/drivers/media-retention";
+import { purgeCheckinPhotos } from "@/app/recruitment/_lib/trainee-checkin-store";
 
 /**
  * `GET /api/cron/media-retention` — งานรายวัน: ลบรูป/เอกสารของ พจส. ที่พ้นสภาพครบ 1 เดือน
- * (`media-retention.ts`) · ตั้งรอบไว้ใน `vercel.json` (02:00 น. เวลาไทย)
+ * (`media-retention.ts`) + เซลฟี่ลงเวลาฝึกงานที่ครบ 30 วัน (`purgeCheckinPhotos()`) ·
+ * ตั้งรอบไว้ใน `vercel.json` (02:00 น. เวลาไทย)
  *
  * **ต้องมี `Authorization: Bearer ${CRON_SECRET}`** — Vercel Cron ใส่ให้เองเมื่อตั้ง env
  * `CRON_SECRET` ในโปรเจกต์ · `GET` ผ่าน `proxy.ts` ได้โดยไม่ล็อกอิน จึงตรวจเองที่นี่
@@ -30,7 +32,9 @@ export async function GET(request: NextRequest) {
     const dryRun = request.nextUrl.searchParams.get("dry") === "1";
     const report = await purgeResignedDriverMedia({ dryRun });
     if (report.failed.length) console.warn("[media-retention] ลบไม่สำเร็จบางราย", report.failed);
-    return ok(report);
+    const checkinPhotos = await purgeCheckinPhotos({ dryRun });
+    if (checkinPhotos.failed.length) console.warn("[media-retention] ลบเซลฟี่ลงเวลาไม่สำเร็จบางแถว", checkinPhotos.failed);
+    return ok({ ...report, checkinPhotos });
   } catch (err) {
     return fail(err);
   }

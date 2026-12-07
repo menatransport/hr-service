@@ -82,6 +82,8 @@ export interface TraineeCellProps {
   onSaved: (drivercode: string, iso: string, entry: TraineeDailyEntry | null, prev: string) => void;
   /** จุดเล็กมุมขวาบน = ผลแบบประเมินฝึกงานของวันนั้น (`dayMark()`) · ว่าง = ไม่มีจุด */
   evalMark?: DayMark | null;
+  /** การลงเวลาฝึกงานของวันนั้น (`checkinLabel()`) — จุดมุมซ้ายล่าง · ลงเวลาแต่ไม่ใช่ `ฝ` = ขอบเตือนให้ RC ตรวจ */
+  checkin?: string;
 }
 
 export const TraineeCell = memo(function TraineeCell({
@@ -97,6 +99,7 @@ export const TraineeCell = memo(function TraineeCell({
   editable,
   onSaved,
   evalMark,
+  checkin = "",
 }: TraineeCellProps) {
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -137,7 +140,7 @@ export const TraineeCell = memo(function TraineeCell({
     <span
       className={`relative block h-9 w-full overflow-hidden rounded-[5px] ${
         beforeStart ? "border border-dashed border-line/70" : "bg-base-300/55"
-      } ${isStart ? "ring-2 ring-primary ring-inset" : ""}`}
+      } ${isStart ? "ring-2 ring-primary ring-inset" : checkin && (manual || atms) !== "ฝ" ? "ring-1 ring-sla ring-inset" : ""}`}
     >
       {atms ? <Half code={atms} clip={CLIP_TOP} /> : null}
       {manual ? <Half code={manual} clip={CLIP_BOTTOM} /> : null}
@@ -173,6 +176,10 @@ export const TraineeCell = memo(function TraineeCell({
         />
       ) : null}
 
+      {checkin ? (
+        <span aria-hidden className="absolute bottom-0.5 left-0.5 size-1.5 rounded-[2px] bg-primary ring-1 ring-base-100" />
+      ) : null}
+
       {saving ? (
         <span className="absolute inset-0 flex items-center justify-center bg-base-100/70">
           <Loader2 size={13} strokeWidth={2.2} aria-hidden className="animate-spin text-mut" />
@@ -194,7 +201,9 @@ export const TraineeCell = memo(function TraineeCell({
       title={
         cellTitle(driverName, iso, atms, manual, note, beforeStart, trial) +
         (evalMark ? `
-แบบประเมิน: ${evalMark === "missing" ? "ยังไม่ส่ง" : LEVEL_LABEL[evalMark]}` : "")
+แบบประเมิน: ${evalMark === "missing" ? "ยังไม่ส่ง" : LEVEL_LABEL[evalMark]}` : "") +
+        (checkin ? `
+ลงเวลา: ${checkin}` : "")
       }
       onClick={canEdit && !editing ? () => setEditing(true) : undefined}
       className={`block w-full rounded-[5px] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-primary data-[state=open]:ring-2 data-[state=open]:ring-primary ${

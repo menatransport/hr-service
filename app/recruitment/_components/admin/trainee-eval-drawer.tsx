@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Phone, RotateCcw } from "lucide-react";
+import { Check, Clock, MapPin, Phone, RotateCcw, Trash2 } from "lucide-react";
 
-import { TextareaField } from "@/components/ui/field";
+import { TextField, TextareaField } from "@/components/ui/field";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { requestJson } from "@/lib/http";
 import { runAction, toastError, toastSuccess } from "@/lib/swal";
@@ -17,20 +17,19 @@ import {
   addDaysISO,
   answerLevel,
   answerText,
-  dayMark,
-  evalPath,
-  personFlag,
   type EvalLevel,
   type EvalRecord,
 } from "@/app/recruitment/_lib/trainee-eval";
-import { evalReqOf, type EvalBoardData } from "./trainee-eval-board";
+import { bangkokTime, mapsUrl, type CheckinRecord, type GeoPoint } from "@/app/recruitment/_lib/trainee-checkin";
+import { evalReqOf, flagOf, markOf, type EvalBoardData } from "./trainee-eval-board";
 
 /** ไฮไลต์คำตอบที่เป็นปัญหา (Bew 1 ธ.ค. 2569) — พื้นแถวจาง + ตัวหนังสือสีระดับ + ชิป */
 const ROW_TINT: Record<EvalLevel, string> = { ok: "", watch: "bg-sla/8", contact: "bg-alert/8" };
 const ANSWER_TEXT: Record<EvalLevel, string> = { ok: "text-ink", watch: "text-sla", contact: "text-alert" };
 
 /**
- * ลิ้นชักรายคนของแบบประเมินฝึกงาน — เหตุผลธง · แนวโน้ม 14 วัน · คำตอบของวันที่เลือก · [ติดตามแล้ว] + บันทึก
+ * ลิ้นชักรายคนของแบบประเมินฝึกงาน — เหตุผลธง · แนวโน้ม 14 วัน · การลงเวลาของวันที่เลือก (เซลฟี่ · แผนที่ ·
+ * RC ลงเวลาแทน) · คำตอบของวันนั้น · [ติดตามแล้ว] + บันทึก
  *
  * คำตอบอ่านจาก **สำเนาคำถาม ณ ตอนตอบ** (`snapshot`) ไม่ใช่ชุดปัจจุบัน — แก้ชุดคำถามทีหลังคำตอบเก่ายังอ่านถูก
  */
@@ -40,25 +39,28 @@ export function TraineeEvalDrawer({
   trainingDays,
   onClose,
   onSaved,
+  onCheckin,
 }: {
   data: EvalBoardData;
   driver: TraineeBoardDriver;
   trainingDays: Set<string>;
   onClose: () => void;
   onSaved: (record: EvalRecord) => void;
+  onCheckin: (id: string, record: CheckinRecord | null) => void;
 }) {
   const req = evalReqOf(driver);
   const days = data.byReq.get(req) ?? new Map<string, EvalRecord>();
   const list = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
-  const [picked, setPicked] = useState(list[0]?.date ?? "");
+  const checks = data.checkins.get(req);
+  const [picked, setPicked] = useState(
+    () => (days.has(data.today) || checks?.has(data.today) ? data.today : list[0]?.date) ?? data.today,
+  );
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [phoneCopied, setPhoneCopied] = useState(false);
 
   const record = days.get(picked);
-  const flag = personFlag(list, trainingDays, data.today);
-  const link = data.links.get(req);
+  const flag = flagOf(data, req, trainingDays);
   const fortnight = Array.from({ length: 14 }, (_, i) => addDaysISO(data.today, i - 13));
 
   async function ack(on: boolean) {
@@ -78,18 +80,6 @@ export function TraineeEvalDrawer({
     if (out.status === "done") {
       onSaved(out.data);
       setNote("");
-    }
-  }
-
-  async function copyLink() {
-    if (!link) return;
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}${evalPath(link.token)}`);
-      setCopied(true);
-      void toastSuccess("คัดลอกลิงก์แล้ว");
-      setTimeout(() => setCopied(false), 1600);
-    } catch {
-      toastError("คัดลอกไม่สำเร็จ");
     }
   }
 
@@ -122,15 +112,7 @@ export function TraineeEvalDrawer({
       tone="plain"
       footer={
         <>
-          {link ? (
-            <button type="button" onClick={copyLink} className="btn-sec mr-auto flex items-center gap-1.5 px-3 py-2 text-13">
-              {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-              คัดลอกลิงก์
-            </button>
-          ) : (
-            <span className="mr-auto text-12 text-mut">ยังไม่มีลิงก์ — เปิด “ลิงก์ประเมิน” ระบบออกให้เอง</span>
-          )}
-          <button type="button" onClick={onClose} className="btn-sec px-4 py-2 text-13">
+          <button type="button" onClick={onClose} className="btn-sec ml-auto px-4 py-2 text-13">
             ปิด
           </button>
         </>
@@ -175,11 +157,12 @@ export function TraineeEvalDrawer({
       ) : null}
 
       <section aria-label="แนวโน้ม 14 วัน" className="flex flex-col gap-1.5">
-        <h3 className="text-12-5 font-medium text-mut">14 วันล่าสุด</h3>
+        <h3 className="text-12-5 font-medium text-mut">14 วันล่าสุด · ขีดใต้วัน = ลงเวลาแล้ว</h3>
         <div className="flex gap-1">
           {fortnight.map((iso) => {
-            const mark = dayMark(days.get(iso), trainingDays.has(iso) && Boolean(link), iso, data.today);
-            const has = days.has(iso);
+            const mark = markOf(data, driver, iso, trainingDays.has(iso));
+            const has = iso <= data.today;
+            const checked = checks?.has(iso);
             return (
               <button
                 key={iso}
@@ -194,11 +177,21 @@ export function TraineeEvalDrawer({
               >
                 <span aria-hidden className={`size-2.5 rounded-full ${mark ? LEVEL_DOT[mark] : "bg-base-300"}`} />
                 {Number(iso.slice(8))}
+                <span aria-hidden className={`h-0.5 w-3 rounded-full ${checked ? "bg-primary" : "bg-transparent"}`} />
               </button>
             );
           })}
         </div>
       </section>
+
+      <CheckinPanel
+        key={picked}
+        id={`${req}:${picked}`}
+        date={picked}
+        today={data.today}
+        record={checks?.get(picked) ?? null}
+        onChange={onCheckin}
+      />
 
       {record ? (
         <section aria-label="คำตอบ" className="flex flex-col gap-2">
@@ -278,8 +271,163 @@ export function TraineeEvalDrawer({
           )}
         </section>
       ) : (
-        <p className="py-6 text-center text-13 text-mut">ยังไม่มีคำตอบ</p>
+        <p className="py-4 text-center text-13 text-mut">{formatThaiDate(picked)} · ยังไม่มีคำตอบ</p>
       )}
     </ModalShell>
+  );
+}
+
+/* ------------------------------------------------------------ การลงเวลา */
+
+function GeoLink({ label, geo }: { label: string; geo: GeoPoint | null }) {
+  if (!geo) return null;
+  return (
+    <a
+      href={mapsUrl(geo)}
+      target="_blank"
+      rel="noreferrer"
+      className="flex items-center gap-1 text-12-5 text-primary underline-offset-2 hover:underline"
+    >
+      <MapPin size={13} aria-hidden />
+      {label} ± {geo.acc} ม.
+    </a>
+  );
+}
+
+/**
+ * การลงเวลาของวันที่เลือก — เซลฟี่ (คลิกเปิดรูปเต็ม) · เวลาเริ่ม–เสร็จ · ลิงก์แผนที่ ·
+ * วันที่ไม่มีการลงเวลา = ปุ่ม “ลงเวลาแทน” (RC · ต้องมีเหตุผล) · แถวที่ RC ลงเองแก้/ลบได้
+ */
+function CheckinPanel({
+  id,
+  date,
+  today,
+  record,
+  onChange,
+}: {
+  id: string;
+  date: string;
+  today: string;
+  record: CheckinRecord | null;
+  onChange: (id: string, record: CheckinRecord | null) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [start, setStart] = useState(record ? bangkokTime(record.startAt) : "08:00");
+  const [end, setEnd] = useState(record?.endAt ? bangkokTime(record.endAt) : "17:00");
+  const [note, setNote] = useState(record?.rc?.note ?? "");
+  const [saving, setSaving] = useState(false);
+  const url = `/api/recruitment/trainee-checkins/${encodeURIComponent(id)}`;
+
+  async function save() {
+    setSaving(true);
+    const out = await runAction({
+      run: () => requestJson<CheckinRecord>(url, { method: "PUT", body: { start, end, note } }, "บันทึกไม่สำเร็จ"),
+      success: "ลงเวลาแทนแล้ว",
+      failureTitle: "บันทึกไม่สำเร็จ",
+    });
+    setSaving(false);
+    if (out.status === "done") {
+      onChange(id, out.data);
+      setEditing(false);
+    }
+  }
+
+  async function remove() {
+    const out = await runAction({
+      confirm: { title: "ลบเวลาที่ลงแทน?", confirmText: "ลบ", tone: "danger" },
+      run: () => requestJson(url, { method: "DELETE" }, "ลบไม่สำเร็จ"),
+      success: "ลบแล้ว",
+      failureTitle: "ลบไม่สำเร็จ",
+    });
+    if (out.status === "done") onChange(id, null);
+  }
+
+  if (date > today) return null;
+
+  if (editing) {
+    return (
+      <section aria-label="ลงเวลาแทน" className="flex flex-col gap-2 rounded-field border border-line p-3">
+        <h3 className="text-13 font-semibold">ลงเวลาแทน · {formatThaiDate(date)}</h3>
+        <div className="grid grid-cols-2 gap-2">
+          {([["เริ่ม", start, setStart], ["เสร็จ", end, setEnd]] as const).map(([label, value, set]) => (
+            <label key={label} className="flex flex-col gap-1 text-12-5 text-mut">
+              {label}
+              <input
+                type="time"
+                value={value}
+                onChange={(e) => set(e.target.value)}
+                className="h-9 rounded-field border border-line bg-base-100 px-2 text-13 text-ink outline-none focus:border-primary"
+              />
+            </label>
+          ))}
+        </div>
+        <TextField id="rc-note" label="เหตุผล" value={note} onChange={setNote} placeholder="เช่น โทรศัพท์เสีย ครูฝึกยืนยัน" />
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={() => setEditing(false)} className="btn-sec px-3 py-1.5 text-13">
+            ยกเลิก
+          </button>
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving || !note.trim()}
+            className="btn-pri px-4 py-1.5 text-13 disabled:opacity-50"
+          >
+            บันทึก
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!record) {
+    return (
+      <section className="flex items-center justify-between gap-3 rounded-field border border-dashed border-line px-3 py-2.5 text-13">
+        <span className="text-mut">{formatThaiDate(date)} · ไม่ได้ลงเวลา</span>
+        <button type="button" onClick={() => setEditing(true)} className="btn-sec flex items-center gap-1.5 px-3 py-1.5 text-12-5">
+          <Clock size={13} aria-hidden />
+          ลงเวลาแทน
+        </button>
+      </section>
+    );
+  }
+
+  const endText = record.endAt ? bangkokTime(record.endAt) : record.endAuto ? "ไม่ได้กดเสร็จ" : "กำลังฝึก";
+  return (
+    <section aria-label="การลงเวลา" className="flex items-center gap-4 rounded-field border border-line p-3">
+      {record.photoUrl ? (
+        <a href={record.photoUrl} target="_blank" rel="noreferrer" title="เปิดรูปเต็ม" className="flex-none">
+          {/* eslint-disable-next-line @next/next/no-img-element -- /api/media เด้งไปลิงก์ presigned */}
+          <img src={`${record.photoUrl}?w=160`} alt="เซลฟี่ตอนเริ่มฝึก" className="size-16 rounded-full object-cover ring-1 ring-line" />
+        </a>
+      ) : (
+        <span className="flex size-16 flex-none items-center justify-center rounded-full bg-base-200 px-1 text-center text-10-5 leading-tight text-mut">
+          {record.source === "rc" ? "RC ลงแทน" : record.photoPurgedAt ? "ลบรูปแล้ว (30 วัน)" : "ไม่มีรูป"}
+        </span>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <p className="text-14 font-semibold text-ink tabular-nums">
+          {bangkokTime(record.startAt)} – {endText}
+        </p>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <GeoLink label="เริ่ม" geo={record.startGeo} />
+          <GeoLink label="เสร็จ" geo={record.endGeo} />
+        </div>
+        {record.rc ? (
+          <p className="text-12 text-mut">
+            RC ลงแทน · {record.rc.by} · {record.rc.note}
+          </p>
+        ) : null}
+      </div>
+      {record.source === "rc" ? (
+        <span className="flex flex-none gap-1">
+          <button type="button" onClick={() => setEditing(true)} className="btn-ghost px-2 py-1 text-12">
+            แก้
+          </button>
+          <button type="button" onClick={remove} aria-label="ลบเวลาที่ลงแทน" className="btn-ghost px-2 py-1 text-12 text-alert">
+            <Trash2 size={13} aria-hidden />
+          </button>
+        </span>
+      ) : null}
+    </section>
   );
 }

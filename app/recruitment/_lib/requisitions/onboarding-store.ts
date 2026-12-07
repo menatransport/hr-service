@@ -536,6 +536,24 @@ export async function getTraineeRecord(id: string): Promise<{ record: Onboarding
 }
 
 /**
+ * คนที่อยู่ขั้นฝึกงานตอนนี้ **และมีใบสมัครผูก** — หน้าลงเวลาฝึกงาน (`trainee-checkin-store.ts`) ให้เลือกชื่อ
+ * · คัดใบสมัครสถานะฝึกงานก่อน (ถูกกว่าอ่าน ATMS ของทุกคำขอ) แล้วตัดสินด้วย `stageOf()` ตัวเดียวกับตาราง
+ * · แถวจาก Excel ที่ไม่มีใบสมัครไม่อยู่ในนี้ (ไม่มีวันเกิดให้ยืนยันตัวตน)
+ */
+export async function getTrainingRecords(): Promise<OnboardingRecord[]> {
+  const apps = await hrCol<{ _id: ObjectId; status?: string }>("applications");
+  const ids = await apps
+    .find({ status: { $in: ["training", "hired"] } }, { projection: { _id: 1 } })
+    .map((a) => a._id.toHexString())
+    .toArray();
+  if (!ids.length) return [];
+  const docs = await (await requisitions())
+    .find({ status: { $ne: "cancelled" }, "match.applicationId": { $in: ids } })
+    .toArray();
+  return (await toRecords(docs)).filter((r) => stageOf(r) === "training");
+}
+
+/**
  * `getDriverOnboarding()` ทีละหลายรหัส — `GET /api/drivers` ใช้เติมสถานะฝึกงาน + วันแจ้งสรรหา/เริ่มฝึก/รับรถ
  * · กติกาเดียวกัน (ไม่นับใบยกเลิก · แก้ล่าสุดชนะ) · รหัสที่ไม่ได้มาจากคำขอสรรหาไม่มีในผลลัพธ์
  */

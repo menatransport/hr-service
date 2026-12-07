@@ -52,11 +52,20 @@ export interface ApiGroup {
 /** พาธที่อยู่ในขอบเขตเอกสาร — `check_api_docs.mjs` อ่านรายการนี้ไปเทียบกับ route จริง */
 export const API_DOCS_SCOPE = ["/api/auth/", "/api/api-keys", "/api/recruitment/", "/api/drivers", "/api/uploads"];
 
-export const API_DOCS_VERSION = "4.15.0";
-export const API_DOCS_UPDATED = "2026-12-04";
+export const API_DOCS_VERSION = "4.16.0";
+export const API_DOCS_UPDATED = "2026-12-07";
 
 /** ใหม่สุดอยู่บน · เวอร์ชัน: ต่อท้ายเส้นใหม่/ฟิลด์ใหม่ = minor · เปลี่ยนรูปแบบที่ของเดิมพัง = major */
 export const API_CHANGELOG: { date: string; version: string; changes: string[] }[] = [
+  {
+    date: "2026-12-07",
+    version: "4.16.0",
+    changes: [
+      "**ลงเวลาฝึกงาน + ประเมิน ลิงก์เดียว** `/recruitment/train`: `GET /api/recruitment/public/train` (รายชื่อ) · `POST/DELETE …/train/session` (ยืนยันวันเกิด) · `GET …/train/me` · `POST …/train/checkin` (เซลฟี่ + GPS) · `POST …/train/finish` · `POST …/train/eval` — ทุกเส้นยกเว้นรายชื่อ/ยืนยัน ต้องมี header `x-train-session`",
+      "RC ลงเวลาแทน: `PUT/DELETE /api/recruitment/trainee-checkins/{id}` · `GET /api/recruitment/trainee-evals` เพิ่ม `to` + `checkins[]` แทน `links[]`",
+      "ถอด `GET/POST /api/recruitment/public/eval/{token}` · `POST /api/recruitment/trainee-evals/links` · `DELETE …/links/{token}` — ลิงก์รายคนเดิมเด้งไปหน้าใหม่",
+    ],
+  },
   {
     date: "2026-12-04",
     version: "4.15.0",
@@ -620,61 +629,112 @@ export const API_GROUPS: ApiGroup[] = [
     id: "trainee-evals",
     title: "แบบประเมินฝึกงานรายวัน",
     description:
-      "แทน Google Form “รายงานผลการฝึกงานประจำวัน” — ลิงก์รายคนผูกกับ**คำขอสรรหา** (`requisitionId`) ใช้ได้ตราบที่คนนั้นยังอยู่ขั้นฝึกงาน · ส่งวันละหนึ่งใบ (ส่งซ้ำ = แก้) เฉพาะวันนี้/เมื่อวาน · ระดับ `ok` / `watch` / `contact` คิดตอนบันทึก · ชุดคำถามมีเวอร์ชัน คำตอบเก็บ `formVersion` + `snapshot`",
+      "แทน Google Form “รายงานผลการฝึกงานประจำวัน” — **ลิงก์เดียว** `/recruitment/train`: เลือกชื่อ → ยืนยันวันเกิด → ลงเวลา (เซลฟี่ + GPS) → ฝึกเสร็จ → ประเมิน (ย้อนหลังได้) · ผูกกับ**คำขอสรรหา** (`requisitionId`) · ส่งวันละหนึ่งใบ (ส่งซ้ำ = แก้) · ระดับ `ok` / `watch` / `contact` คิดตอนบันทึก · ชุดคำถามมีเวอร์ชัน คำตอบเก็บ `formVersion` + `snapshot`",
     endpoints: [
       {
         method: "GET",
-        path: "/api/recruitment/public/eval/{token}",
-        summary: "ข้อมูลหน้าแบบประเมินของคนขับ",
-        description: "ไม่ต้องล็อกอิน — ด่านคือ token สุ่ม 256 บิต · ลิงก์ถูกยกเลิก/คนนั้นพ้นขั้นฝึกงาน = 404 ข้อความเดียว",
+        path: "/api/recruitment/public/train",
+        summary: "รายชื่อคนฝึกงานให้เลือกชื่อ",
+        description: "ไม่ต้องล็อกอิน · เฉพาะคนขั้นฝึกงานที่มีใบสมัครผูก · ไม่มีเบอร์/รหัส/วันเกิด · cache 60 วินาที",
         access: "public",
-        params: [P("token", "token ในลิงก์")],
-        response:
-          "{ token, name, position, plant, trainer, today, yesterday, trainingDay: { [date]: number }, form: { version, questions }, answers: { [date]: { answers, submittedAt } } }",
-        errors: [{ status: 404, when: "ลิงก์ใช้ไม่ได้" }],
+        response: "{ people: [{ id, name, nickname, plant }] }",
       },
       {
         method: "POST",
-        path: "/api/recruitment/public/eval/{token}",
-        summary: "คนขับส่งแบบประเมิน",
-        description: "บันทึกหนึ่งใบต่อวัน (ส่งซ้ำ = แก้ และเปิดธงใหม่) · จำกัด 20 ครั้ง/ชม./token",
+        path: "/api/recruitment/public/train/session",
+        summary: "ยืนยันวันเกิด → session ของเครื่องนี้",
+        description: "เทียบวันเกิดในใบสมัคร · ผิด 5 ครั้ง/15 นาที/คน = ล็อก · session ใช้ได้จนพ้นขั้นฝึกงาน",
         access: "public",
         params: [
-          P("token", "token ในลิงก์"),
-          { name: "date", in: "body", type: "YYYY-MM-DD", required: true, desc: "วันนี้หรือเมื่อวาน (เวลาไทย) เท่านั้น" },
-          { name: "answers", in: "body", type: "{ [key]: optionId | optionId[] | string }", required: true, desc: "คำตอบตามชุดที่เผยแพร่อยู่" },
-          { name: "formVersion", in: "body", type: "number", desc: "เวอร์ชันที่หน้าเปิดอยู่ — ไม่ตรงกับปัจจุบัน = 400 ให้โหลดใหม่" },
+          { name: "id", in: "body", type: "string", required: true, desc: "requisitionId จากรายชื่อ" },
+          { name: "birthDate", in: "body", type: "YYYY-MM-DD", required: true, desc: "ค.ศ." },
         ],
-        response: "{ date, submittedAt, edited }",
-        errors: [{ status: 400, when: "ลิงก์ใช้ไม่ได้ · วันที่นอกช่วง · ตอบไม่ครบ · ส่งถี่เกิน · ชุดคำถามเพิ่งเปลี่ยน" }],
+        response: "{ session }",
+        errors: [{ status: 400, when: "วันเกิดไม่ตรง · ล็อก · ใบสมัครไม่มีวันเกิด" }],
+      },
+      {
+        method: "DELETE",
+        path: "/api/recruitment/public/train/session",
+        summary: "ไม่ใช่ฉัน — ลบ session",
+        access: "public",
+        response: "{ ok: true }",
+      },
+      {
+        method: "GET",
+        path: "/api/recruitment/public/train/me",
+        summary: "หน้าหลักของคนขับ",
+        description: "header `x-train-session` · session ตาย/พ้นขั้นฝึกงาน = 401",
+        access: "public",
+        response:
+          "{ requisitionId, name, nickname, position, plant, trainer, today, trainingDay, days: [{ date, trainingDay, state, source, startAt, endAt, evaluated, answers, evaluatedAt }], form: { version, questions } }",
+        errors: [{ status: 401, when: "ต้องเลือกชื่อใหม่" }],
+      },
+      {
+        method: "POST",
+        path: "/api/recruitment/public/train/checkin",
+        summary: "เริ่มฝึก — เซลฟี่ + GPS",
+        description: "multipart · วันละครั้ง · รูป ≤ 5 MB (S3 private, ลบเองเมื่อครบ 30 วัน) · เวลาใช้ของ server",
+        access: "public",
+        params: [
+          { name: "photo", in: "body", type: "File (jpg/png/webp)", required: true, desc: "เซลฟี่" },
+          { name: "lat", in: "body", type: "number", required: true, desc: "" },
+          { name: "lng", in: "body", type: "number", required: true, desc: "" },
+          { name: "acc", in: "body", type: "number", required: true, desc: "ความแม่นยำ (ม.)" },
+        ],
+        response: "{ startAt }",
+        errors: [{ status: 401, when: "ต้องเลือกชื่อใหม่" }],
+      },
+      {
+        method: "POST",
+        path: "/api/recruitment/public/train/finish",
+        summary: "ฝึกเสร็จวันนี้",
+        access: "public",
+        params: [{ name: "lat · lng · acc", in: "body", type: "number", required: true, desc: "GPS ตอนกด" }],
+        response: "{ endAt }",
+      },
+      {
+        method: "POST",
+        path: "/api/recruitment/public/train/eval",
+        summary: "ประเมินวันหนึ่ง",
+        description: "เฉพาะวันที่ลงเวลาแล้วและฝึกเสร็จแล้ว (ย้อนหลังได้ในช่วงฝึกนี้) · ส่งซ้ำ = แก้ · 20 ครั้ง/ชม./session",
+        access: "public",
+        params: [
+          { name: "date", in: "body", type: "YYYY-MM-DD", required: true, desc: "" },
+          { name: "answers", in: "body", type: "{ [key]: optionId | optionId[] | string }", required: true, desc: "" },
+          { name: "formVersion", in: "body", type: "number", desc: "ไม่ตรงกับปัจจุบัน = 400 ให้โหลดใหม่" },
+        ],
+        response: "{ date, submittedAt, updatedAt, edited }",
+      },
+      {
+        method: "PUT",
+        path: "/api/recruitment/trainee-checkins/{id}",
+        summary: "RC ลงเวลาแทน",
+        description: "วันที่คนขับลืม · ไม่มีรูป/GPS · แก้ได้เฉพาะแถวที่ RC ลงเอง",
+        access: "login",
+        params: [
+          P("id", "`<requisitionId>:<YYYY-MM-DD>` (encode `:`)"),
+          { name: "start · end", in: "body", type: "HH:MM", required: true, desc: "เวลาไทย" },
+          { name: "note", in: "body", type: "string", required: true, desc: "เหตุผล" },
+        ],
+        response: "{ id, requisitionId, date, source, startAt, endAt, endAuto, startGeo, endGeo, photoUrl, photoPurgedAt, rc }",
+      },
+      {
+        method: "DELETE",
+        path: "/api/recruitment/trainee-checkins/{id}",
+        summary: "ลบเวลาที่ RC ลงแทน",
+        access: "login",
+        params: [P("id", "`<requisitionId>:<YYYY-MM-DD>`")],
+        response: "{ ok: true }",
       },
       {
         method: "GET",
         path: "/api/recruitment/trainee-evals",
-        summary: "คำตอบของเดือน + ลิงก์ที่ใช้ได้",
+        summary: "คำตอบ + การลงเวลาของเดือน",
         description: "ตั้งแต่ 7 วันก่อนต้นเดือนถึงสิ้นเดือน · ตารางสถานะฝึกงานโหลดคู่กับ `trainee-board`",
         access: "login",
         params: [{ name: "month", in: "query", type: "YYYY-MM", desc: "ไม่ส่ง = เดือนปัจจุบัน" }],
         response:
-          "{ month, from, formVersion, evals: [{ id, requisitionId, drivercode, date, trainingDay, formVersion, snapshot, answers, level, flags, source, submittedAt, editCount, ack }], links: [{ requisitionId, token, createdAt, createdBy }] }",
-      },
-      {
-        method: "POST",
-        path: "/api/recruitment/trainee-evals/links",
-        summary: "ออกลิงก์แบบประเมินรายคน",
-        description: "มีลิงก์ที่ใช้ได้อยู่แล้ว = คืนอันเดิม · คนที่ไม่ได้อยู่ขั้นฝึกงานถูกข้าม",
-        access: "login",
-        params: [{ name: "requisitionIds", in: "body", type: "string[] ≤ 200", required: true, desc: "id คำขอสรรหา" }],
-        response: "{ links: [{ requisitionId, token, createdAt, createdBy }], skipped: string[] }",
-      },
-      {
-        method: "DELETE",
-        path: "/api/recruitment/trainee-evals/links/{token}",
-        summary: "ยกเลิกลิงก์",
-        description: "คำตอบที่ส่งแล้วยังอยู่ · ออกลิงก์ใหม่ได้",
-        access: "login",
-        params: [P("token", "token ของลิงก์")],
-        response: "{ revoked: true }",
+          "{ month, from, formVersion, evals: [{ id, requisitionId, drivercode, date, trainingDay, formVersion, snapshot, answers, level, flags, source, submittedAt, editCount, ack }], checkins: [{ id, requisitionId, date, source, startAt, endAt, endAuto, startGeo, endGeo, photoUrl, photoPurgedAt, rc }] }",
       },
       {
         method: "PATCH",

@@ -9,7 +9,7 @@ import { requestJson } from "@/lib/http";
 import { todayInBangkok } from "@/lib/record-case-flow";
 import { TraineeMatrix } from "@/app/recruitment/_components/admin/trainee-matrix";
 import { TraineeReportDialog } from "@/app/recruitment/_components/admin/trainee-report-dialog";
-import { toEvalBoard, withEval, type EvalBoardData } from "@/app/recruitment/_components/admin/trainee-eval-board";
+import { toEvalBoard, withCheckin, withEval, type EvalBoardData } from "@/app/recruitment/_components/admin/trainee-eval-board";
 import { TraineeEvalDrawer } from "@/app/recruitment/_components/admin/trainee-eval-drawer";
 import { TraineeEvalFormEditor } from "@/app/recruitment/_components/admin/trainee-eval-form-editor";
 import { TraineeEvalLinks } from "@/app/recruitment/_components/admin/trainee-eval-links";
@@ -226,7 +226,7 @@ export function TraineeDailySection({
     </button>
   );
 
-  /* ลิงก์ประเมิน — ส่งลิงก์แบบประเมินรายคน (แทนชีต “เช็คสถานะ”) · อยู่ก่อน RC Alert ในแถบเครื่องมือ */
+  /* ลิงก์ประเมิน — ลิงก์เดียว ลงเวลา + ประเมิน (7 ธ.ค. 2569) · อยู่ก่อน RC Alert ในแถบเครื่องมือ */
   const linksButton = evalData ? (
     <button
       type="button"
@@ -247,11 +247,6 @@ export function TraineeDailySection({
           data={evalData}
           onClose={() => setEvalOpen(null)}
           onEditForm={() => setEvalOpen("form")}
-          onLinks={(links) =>
-            setEvalData((prev) =>
-              prev ? { ...prev, links: new Map([...prev.links, ...links.map((l) => [l.requisitionId, l] as const)]) } : prev,
-            )
-          }
         />
       ) : null}
       {evalOpen === "form" ? (
@@ -267,6 +262,7 @@ export function TraineeDailySection({
           trainingDays={trainingDaysOfDriver(evalPerson)}
           onClose={() => setEvalPerson(null)}
           onSaved={(record) => setEvalData((prev) => (prev ? withEval(prev, record) : prev))}
+          onCheckin={(id, record) => setEvalData((prev) => (prev ? withCheckin(prev, id, record) : prev))}
         />
       ) : null}
 

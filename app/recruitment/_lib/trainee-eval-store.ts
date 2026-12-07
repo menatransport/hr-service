@@ -1,28 +1,21 @@
-import { randomBytes } from "node:crypto";
 import type { Collection } from "mongodb";
 
 import { hrCol } from "@/lib/db";
 import { todayInBangkok } from "@/lib/record-case-flow";
 import type { HrActor } from "./hr-document-records";
 import { RecruitmentError } from "./questions";
-import { getTraineeRecord } from "./requisitions/onboarding-store";
-import { stageOf } from "./requisitions/onboarding";
-import { positionLabel } from "./requisitions/types";
+import type { OnboardingRecord } from "./requisitions/onboarding";
 import { getFormVersions, getPublishedForm } from "./trainee-eval-form-store";
 import {
-  EVAL_RATE_PER_HOUR,
   EvalFormError,
   addDaysISO,
   cleanAnswers,
   evalLevel,
   snapshotOf,
-  visibleQuestions,
   type EvalAnswers,
   type EvalHistory,
   type EvalLevel,
-  type EvalLinkView,
   type EvalMonth,
-  type EvalPortalData,
   type EvalRecord,
   type EvalSnapshotQuestion,
 } from "./trainee-eval";
@@ -33,9 +26,8 @@ import {
  * - **ลิงก์ผูกกับคำขอสรรหา (`requisitionId`) ไม่ใช่รหัส พจส.** — คนฝึกงานบางคนยังไม่มีรหัส (`rq:<id>`)
  *   ถ้าผูกกับคีย์รายวันต้องย้ายตามตอน RC ผูกรหัสทีหลัง · `requisitionId` ไม่เปลี่ยนตลอดชีวิตคำขอ จึงไม่ต้องย้ายอะไร
  *   (`drivercode` เก็บสำเนา ณ ตอนส่งไว้ให้ตาราง/Excel เท่านั้น)
- * - `_id` ของลิงก์ = token 256 บิต ไม่ hash (ท่าเดียวกับ `sign-link-store.ts` — RC ต้องคัดลอกซ้ำได้) ·
- *   **ไม่มีวันหมดอายุตายตัว** ใช้ได้ตราบที่คำขอยังอยู่ขั้นฝึกงาน (`stageOf() === "training"`) เช็กทุกครั้งที่เปิด/ส่ง
- * - ลิงก์หลุดไปคนอื่นเห็นแค่ ชื่อ ตำแหน่ง แพล้นท์ ครูฝึก — ไม่มีเบอร์/บัตร/รูป · RC ยกเลิกได้
+ * - ตั้งแต่ 7 ธ.ค. 2569 คนขับส่งผ่านหน้าลิงก์เดียว `/recruitment/train` (ลงเวลาก่อนแล้วค่อยประเมิน —
+ *   `trainee-checkin-store.ts`) · ลิงก์รายคนเดิม (`trainee_eval_links`) ใช้แค่เด้งไปหน้าใหม่
  */
 
 interface LinkDoc {
@@ -78,7 +70,6 @@ function evals(): Promise<Collection<EvalDoc>> {
 
 const evalId = (requisitionId: string, date: string) => `${requisitionId}:${date}`;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const DEAD_LINK = "ลิงก์นี้ใช้ไม่ได้แล้ว — ติดต่อเจ้าหน้าที่ฝ่ายบุคคลเพื่อขอลิงก์ใหม่";
 
 function toRecord(doc: EvalDoc): EvalRecord {
   return {
@@ -102,60 +93,18 @@ function toRecord(doc: EvalDoc): EvalRecord {
 
 /* ---------------------------------------------------------------- ฝั่งคนขับ */
 
-/** token → ลิงก์ที่ยังไม่ถูกยกเลิก + คนที่ยังอยู่ขั้นฝึกงาน · ไม่ผ่าน = `null` (ไม่บอกว่าเป็นกรณีไหน) */
-async function resolve(token: string) {
+/**
+ * ลิงก์รายคนเดิม → คำขอของคนนั้น (หน้าเก่า `/recruitment/eval/{token}` เด้งไป `/recruitment/train?p=…`) ·
+ * ลิงก์ผิด/ถูกยกเลิก = `null` · ตั้งแต่ 7 ธ.ค. 2569 ไม่ออกลิงก์รายคนใหม่แล้ว (ลิงก์เดียว — `trainee-checkin-store.ts`)
+ */
+export async function evalLinkTarget(token: string): Promise<string | null> {
   if (typeof token !== "string" || !/^[A-Za-z0-9_-]{30,60}$/.test(token)) return null;
   const link = await (await links()).findOne({ _id: token });
-  if (!link || link.revokedAt) return null;
-  const trainee = await getTraineeRecord(link.requisitionId);
-  if (!trainee || stageOf(trainee.record) !== "training") return null;
-  return { link, ...trainee };
+  return link && !link.revokedAt ? link.requisitionId : null;
 }
 
 /** ฝึกวันที่เท่าไรของวันนั้น — วัน `ฝ` ก่อนวันนั้น + 1 (วันนั้นเองอาจยังไม่ถูกลง) */
 const dayNumber = (dates: string[], iso: string) => dates.filter((d) => d < iso).length + 1;
-
-export async function loadEvalPortal(token: string): Promise<EvalPortalData | null> {
-  const found = await resolve(token);
-  if (!found) return null;
-  const { link, record, trainingDates } = found;
-
-  const today = todayInBangkok();
-  const yesterday = addDaysISO(today, -1);
-  const [form, saved] = await Promise.all([
-    getPublishedForm(),
-    (await evals()).find({ _id: { $in: [evalId(link.requisitionId, today), evalId(link.requisitionId, yesterday)] } }).toArray(),
-  ]);
-
-  const answers: EvalPortalData["answers"] = {};
-  for (const doc of saved) answers[doc.date] = { answers: doc.answers, submittedAt: doc.updatedAt || doc.submittedAt };
-
-  return {
-    token,
-    name: record.match?.fullName || record.hireName,
-    position: positionLabel(record),
-    plant: record.plant,
-    trainer: record.trainer?.name ?? "",
-    today,
-    yesterday,
-    trainingDay: { [today]: dayNumber(trainingDates, today), [yesterday]: dayNumber(trainingDates, yesterday) },
-    form: { version: form.version, questions: visibleQuestions(form.questions) },
-    answers,
-  };
-}
-
-/** นับการส่ง — เกิน `EVAL_RATE_PER_HOUR` ต่อชั่วโมงต่อ token = ปฏิเสธ (สองคำสั่งแบบมีเงื่อนไข ไม่ต้องล็อก) */
-async function takeRate(token: string): Promise<boolean> {
-  const col = await links();
-  const hour = new Date().toISOString().slice(0, 13);
-  const inc = await col.updateOne(
-    { _id: token, "rate.hour": hour, "rate.n": { $lt: EVAL_RATE_PER_HOUR } },
-    { $inc: { "rate.n": 1 } },
-  );
-  if (inc.matchedCount) return true;
-  const reset = await col.updateOne({ _id: token, "rate.hour": { $ne: hour } }, { $set: { rate: { hour, n: 1 } } });
-  return reset.matchedCount > 0;
-}
 
 /** คำตอบของวันก่อนหน้า (ปฏิทิน) พร้อมชุดคำถามของเวอร์ชันนั้น — สำหรับกติกาข้ามวัน */
 async function historyOf(requisitionId: string, date: string): Promise<EvalHistory | null> {
@@ -178,22 +127,19 @@ async function recomputeNext(requisitionId: string, date: string): Promise<void>
   await col.updateOne({ _id: next._id }, { $set: { level, flags } });
 }
 
-export async function submitEval(
-  token: string,
+/**
+ * บันทึกคำตอบหนึ่งวัน (ส่งซ้ำ = แก้) — ผู้เรียกตรวจตัวตนและสิทธิ์ของวันนั้นมาแล้ว (`submitTrainEval()`)
+ */
+export async function saveEval(
+  requisitionId: string,
+  record: OnboardingRecord,
+  trainingDates: string[],
   input: unknown,
   meta: { ip: string; userAgent: string },
 ): Promise<{ date: string; submittedAt: string; updatedAt: string; edited: boolean }> {
-  const found = await resolve(token);
-  if (!found) throw new RecruitmentError(DEAD_LINK);
-  const { link, record, trainingDates } = found;
-
   const body = (input ?? {}) as { date?: unknown; answers?: unknown; formVersion?: unknown };
-  const today = todayInBangkok();
   const date = typeof body.date === "string" ? body.date : "";
-  if (!ISO.test(date) || (date !== today && date !== addDaysISO(today, -1))) {
-    throw new RecruitmentError("ส่งได้เฉพาะของวันนี้หรือเมื่อวาน");
-  }
-  if (!(await takeRate(token))) throw new RecruitmentError("ส่งถี่เกินไป — รอสักครู่แล้วลองใหม่");
+  if (!ISO.test(date) || date > todayInBangkok()) throw new RecruitmentError("วันที่ไม่ถูกต้อง");
 
   const form = await getPublishedForm();
   /* คนขับเปิดหน้าค้างไว้ระหว่างที่ RC เผยแพร่ชุดใหม่ — ให้โหลดใหม่ ไม่เดาว่าคำตอบเก่าตรงกับข้อไหน */
@@ -208,15 +154,15 @@ export async function submitEval(
     throw err;
   }
 
-  const { level, flags } = evalLevel(form.questions, answers, await historyOf(link.requisitionId, date));
+  const { level, flags } = evalLevel(form.questions, answers, await historyOf(requisitionId, date));
   const now = new Date().toISOString();
   const col = await evals();
-  const _id = evalId(link.requisitionId, date);
+  const _id = evalId(requisitionId, date);
   const res = await col.updateOne(
     { _id },
     {
       $set: {
-        requisitionId: link.requisitionId,
+        requisitionId,
         drivercode: record.drivercode,
         date,
         trainingDay: dayNumber(trainingDates, date),
@@ -236,7 +182,7 @@ export async function submitEval(
     },
     { upsert: true },
   );
-  await recomputeNext(link.requisitionId, date).catch((err) =>
+  await recomputeNext(requisitionId, date).catch((err) =>
     console.warn("[trainee-eval] คิดระดับวันถัดไปใหม่ไม่สำเร็จ —", err),
   );
   const saved = await col.findOne({ _id }, { projection: { submittedAt: 1 } });
@@ -245,13 +191,6 @@ export async function submitEval(
 
 /* ------------------------------------------------------------- ฝั่ง RC */
 
-const linkView = (doc: LinkDoc): EvalLinkView => ({
-  requisitionId: doc.requisitionId,
-  token: doc._id,
-  createdAt: doc.createdAt,
-  createdBy: doc.createdBy.name,
-});
-
 /** คำตอบของเดือน (+ 7 วันก่อนต้นเดือน) และลิงก์ที่ใช้ได้ทั้งหมด — ตารางสถานะฝึกงานโหลดพร้อมตาราง */
 export async function listEvalMonth(month: string): Promise<EvalMonth> {
   const m = /^\d{4}-\d{2}$/.test(month) ? month : todayInBangkok().slice(0, 7);
@@ -259,66 +198,14 @@ export async function listEvalMonth(month: string): Promise<EvalMonth> {
   const [y, mo] = m.split("-").map(Number);
   const to = addDaysISO(`${mo === 12 ? y + 1 : y}-${String(mo === 12 ? 1 : mo + 1).padStart(2, "0")}-01`, -1);
 
-  const [docs, live, form] = await Promise.all([
+  const [docs, form] = await Promise.all([
     (await evals())
       .find({ date: { $gte: from, $lte: to } }, { projection: { meta: 0 } })
       .sort({ date: 1 })
       .toArray(),
-    (await links()).find({ revokedAt: { $exists: false } }, { projection: { rate: 0 } }).toArray(),
     getPublishedForm(),
   ]);
-  return { month: m, from, evals: docs.map(toRecord), links: live.map(linkView), formVersion: form.version };
-}
-
-/**
- * ออกลิงก์ให้หลายคนพร้อมกัน — มีลิงก์ที่ใช้ได้อยู่แล้ว = คืนอันเดิม (ส่งซ้ำได้ ลิงก์ไม่เปลี่ยน) ·
- * ข้ามคนที่ไม่ได้อยู่ขั้นฝึกงานแล้วบอกชื่อกลับไป
- */
-export async function ensureEvalLinks(
-  input: unknown,
-  actor: HrActor,
-): Promise<{ links: EvalLinkView[]; skipped: string[] }> {
-  const raw = (input as { requisitionIds?: unknown } | null)?.requisitionIds;
-  const ids = Array.isArray(raw) ? [...new Set(raw.filter((v): v is string => typeof v === "string"))] : [];
-  if (!ids.length) throw new RecruitmentError("เลือกคนฝึกงานอย่างน้อย 1 คน");
-  if (ids.length > 200) throw new RecruitmentError("เลือกได้ครั้งละไม่เกิน 200 คน");
-
-  const col = await links();
-  const existing = await col.find({ requisitionId: { $in: ids }, revokedAt: { $exists: false } }).toArray();
-  const have = new Map(existing.map((l) => [l.requisitionId, l]));
-  const out: EvalLinkView[] = [];
-  const skipped: string[] = [];
-
-  for (const id of ids) {
-    const found = have.get(id);
-    if (found) {
-      out.push(linkView(found));
-      continue;
-    }
-    const trainee = await getTraineeRecord(id);
-    if (!trainee || stageOf(trainee.record) !== "training") {
-      skipped.push(trainee ? trainee.record.match?.fullName || trainee.record.hireName || trainee.record.code : id);
-      continue;
-    }
-    const doc: LinkDoc = {
-      _id: randomBytes(32).toString("base64url"),
-      requisitionId: id,
-      createdAt: new Date().toISOString(),
-      createdBy: actor,
-    };
-    await col.insertOne(doc);
-    out.push(linkView(doc));
-  }
-  return { links: out, skipped };
-}
-
-/** ยกเลิกลิงก์ — เก็บแถวไว้ (`revokedAt`) ไม่ลบ · คำตอบที่ส่งมาแล้วยังอยู่ */
-export async function revokeEvalLink(token: string, by: string): Promise<void> {
-  const res = await (await links()).updateOne(
-    { _id: token, revokedAt: { $exists: false } },
-    { $set: { revokedAt: new Date().toISOString(), revokedBy: by } },
-  );
-  if (!res.matchedCount) throw new RecruitmentError("ไม่พบลิงก์นี้ หรือถูกยกเลิกไปแล้ว");
+  return { month: m, from, to, evals: docs.map(toRecord), checkins: [], formVersion: form.version };
 }
 
 /** “ติดตามแล้ว” — ปิดธงของวันนั้น (เก็บผู้กด เวลา บันทึก) · `note` ว่างได้ */
@@ -345,5 +232,11 @@ export async function ackEval(id: string, input: unknown, by: string): Promise<E
 /** ผลประเมินของวันเดียว ต่อคำขอ — RC Alert ใช้ (`trainee-report.ts`) */
 export async function evalsOfDay(date: string): Promise<EvalRecord[]> {
   const docs = await (await evals()).find({ date }, { projection: { meta: 0 } }).toArray();
+  return docs.map(toRecord);
+}
+
+/** คำตอบทั้งหมดของคนหนึ่ง (ตามคำขอ) — หน้าลงเวลาของคนขับใช้ติ๊กว่าวันไหนประเมินแล้ว */
+export async function evalsOfPerson(requisitionId: string): Promise<EvalRecord[]> {
+  const docs = await (await evals()).find({ requisitionId }, { projection: { meta: 0 } }).toArray();
   return docs.map(toRecord);
 }

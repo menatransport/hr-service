@@ -19,6 +19,7 @@ import { TraineeVehicleModal } from "@/app/recruitment/_components/admin/trainee
 import {
   EvalAlertStrip,
   EvalColumnCell,
+  checkinLabel,
   markOf,
   trainingDaysOf,
   evalReqOf,
@@ -756,6 +757,7 @@ const MatrixRow = memo(function MatrixRow({
             editable={Boolean(maxEntryISO && dailyKey) && iso <= maxEntryISO}
             onSaved={onSaved}
             evalMark={evals && trainingDays ? markOf(evals.data, driver, iso, trainingDays.has(iso)) : null}
+            checkin={evals ? checkinLabel(evals.data, driver, iso) : ""}
           />
         );
       })}

@@ -1,10 +1,12 @@
+import type { CheckinRecord } from "./trainee-checkin";
+
 /**
  * แบบประเมินฝึกงานรายวัน (ลิงก์ภายนอก · 1 ธ.ค. 2569) — **ไฟล์กลางของทั้งสองฝั่ง** (client-safe)
  * brief: `app/recruitment/_docs/2026-12-01-trainee-daily-eval.md`
  *
- * แทน Google Form “รายงานผลการฝึกงานประจำวัน” — คนขับที่อยู่ขั้น **ฝึกงาน** ได้ลิงก์ส่วนตัว
- * `/recruitment/eval/{token}` (ไม่ต้องล็อกอิน) ชื่อ/ตำแหน่ง/ครูฝึก/วันที่ฝึกเติมให้เอง ·
- * ส่งได้วันละหนึ่งคำตอบ (ส่งซ้ำ = แก้) เฉพาะ **วันนี้/เมื่อวาน** · RC เห็นผลบนตารางสถานะฝึกงาน
+ * แทน Google Form “รายงานผลการฝึกงานประจำวัน” — คนขับขั้น **ฝึกงาน** ส่งผ่านลิงก์เดียว `/recruitment/train`
+ * (7 ธ.ค. 2569: ลงเวลาเซลฟี่ + GPS ก่อน แล้วค่อยประเมินวันนั้น ย้อนหลังได้ — `trainee-checkin.ts`) ·
+ * วันละหนึ่งคำตอบ (ส่งซ้ำ = แก้) · RC เห็นผลบนตารางสถานะฝึกงาน
  *
  * - **ชุดคำถามไม่ฝังในโค้ด** — อยู่ใน `trainee_eval_forms` แบบมีเวอร์ชัน (`trainee-eval-form-store.ts`)
  *   ไฟล์นี้มีแค่รูปของมัน + ตัวตรวจ · ชุดตั้งต้น v1 อยู่ที่ `trainee-eval-default.ts`
@@ -114,41 +116,18 @@ export interface EvalRecord {
   ack: { by: string; at: string; note: string } | null;
 }
 
-export interface EvalLinkView {
-  requisitionId: string;
-  token: string;
-  createdAt: string;
-  createdBy: string;
-}
-
 export interface EvalMonth {
   month: string;
   /** ตั้งแต่ 7 วันก่อนต้นเดือน ถึงสิ้นเดือน — จุด 7 วันต้นเดือนจึงครบ */
   from: string;
+  to: string;
   evals: EvalRecord[];
-  links: EvalLinkView[];
+  /** การลงเวลาฝึกงานช่วงเดียวกัน (`trainee-checkin.ts`) — route เติมให้ */
+  checkins: CheckinRecord[];
   formVersion: number;
 }
 
-/** ข้อมูลหน้าคนขับ (`/recruitment/eval/{token}`) */
-export interface EvalPortalData {
-  token: string;
-  name: string;
-  position: string;
-  plant: string;
-  trainer: string;
-  today: string;
-  yesterday: string;
-  /** วันฝึกที่เท่าไรของแต่ละวัน — นับ `ฝ` ก่อนวันนั้น + 1 */
-  trainingDay: Record<string, number>;
-  form: { version: number; questions: EvalQuestion[] };
-  /** คำตอบที่ส่งไว้แล้วของวันนี้/เมื่อวาน — ส่งซ้ำ = แก้ · `submittedAt` = เวลาบันทึกล่าสุด */
-  answers: Record<string, { answers: EvalAnswers; submittedAt: string } | undefined>;
-}
-
-export const evalPath = (token: string) => `/recruitment/eval/${token}`;
-
-/** จำกัดการส่งต่อ token ต่อชั่วโมง */
+/** จำกัดการเขียนต่อ session ต่อชั่วโมง (ลงเวลา + ประเมิน) */
 export const EVAL_RATE_PER_HOUR = 20;
 export const EVAL_TEXT_MAX = 500;
 const LABEL_MAX = 200;
@@ -169,12 +148,6 @@ export function addDaysISO(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
-}
-
-/** ก่อนเที่ยง (เวลาไทย) เลือก “เมื่อวาน” ไว้ให้ — คนขับส่วนใหญ่รายงานตอนเช้าของวันถัดไป */
-export function defaultEvalDate(today: string, yesterday: string, now = new Date()): string {
-  const hour = (now.getUTCHours() + 7) % 24;
-  return hour < 12 ? yesterday : today;
 }
 
 /* ------------------------------------------------------------------ ตรวจชุดคำถาม */

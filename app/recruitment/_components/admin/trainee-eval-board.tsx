@@ -12,24 +12,27 @@ import {
   dayMark,
   personFlag,
   type DayMark,
-  type EvalLinkView,
+  type EvalLevel,
   type EvalMonth,
   type EvalRecord,
 } from "@/app/recruitment/_lib/trainee-eval";
+import { GPS_POOR_M, bangkokTime, dayState, type CheckinRecord } from "@/app/recruitment/_lib/trainee-checkin";
 
 /**
  * ชิ้นของแบบประเมินฝึกงานที่ฝังในตารางสถานะฝึกงาน (`trainee-matrix.tsx`) — แยกไฟล์ไว้ให้ตาราง
  * ไม่ต้องรู้กติกาของแบบประเมิน: คอลัมน์ “ประเมิน” (จุด 7 วัน + ชิปวันนี้) · แถบ Alert · จุดมุมช่องวัน
  *
  * คำตอบผูกกับคำขอสรรหา (`requisitionId`) ไม่ใช่รหัส พจส. — ดูเหตุผลที่หัว `trainee-eval-store.ts`
+ * · 7 ธ.ค. 2569: “ใครต้องส่ง” ดูจากการลงเวลา (`trainee-checkin.ts`) แทนลิงก์รายคน — คนที่ยังไม่เคยลงเวลา/ส่ง
+ *   ไม่ขึ้นว่าขาดส่ง
  */
 
 export interface EvalBoardData {
   today: string;
   /** requisitionId → วันที่ → คำตอบ */
   byReq: Map<string, Map<string, EvalRecord>>;
-  /** requisitionId → ลิงก์ที่ใช้ได้ */
-  links: Map<string, EvalLinkView>;
+  /** requisitionId → วันที่ → การลงเวลา */
+  checkins: Map<string, Map<string, CheckinRecord>>;
   formVersion: number;
 }
 
@@ -40,7 +43,62 @@ export function toEvalBoard(month: EvalMonth, today: string): EvalBoardData {
     days.set(e.date, e);
     byReq.set(e.requisitionId, days);
   }
-  return { today, byReq, links: new Map(month.links.map((l) => [l.requisitionId, l])), formVersion: month.formVersion };
+  const checkins = new Map<string, Map<string, CheckinRecord>>();
+  for (const c of month.checkins ?? []) {
+    const days = checkins.get(c.requisitionId) ?? new Map<string, CheckinRecord>();
+    days.set(c.date, c);
+    checkins.set(c.requisitionId, days);
+  }
+  return { today, byReq, checkins, formVersion: month.formVersion };
+}
+
+/** ใส่/แทน/ลบการลงเวลาหนึ่งแถว (RC ลงแทน) */
+export function withCheckin(data: EvalBoardData, id: string, record: CheckinRecord | null): EvalBoardData {
+  const [req, date] = id.split(":");
+  const checkins = new Map(data.checkins);
+  const days = new Map(checkins.get(req) ?? []);
+  if (record) days.set(date, record);
+  else days.delete(date);
+  checkins.set(req, days);
+  return { ...data, checkins };
+}
+
+/** คนนี้อยู่ในระบบลงเวลาแล้ว (เคยลงเวลาหรือส่งประเมิน) — ยังไม่เคย = ไม่ขึ้นว่าขาด */
+const activeIn = (data: EvalBoardData, req: string) =>
+  Boolean(data.checkins.get(req)?.size || data.byReq.get(req)?.size);
+
+/**
+ * ธงของคน = ธงจากคำตอบ (`personFlag()`) ก่อน · ไม่มีค่อยดูการลงเวลา: วันฝึกเมื่อวานไม่ได้ลงเวลา ·
+ * GPS วันนี้/เมื่อวานคลาดเคลื่อนเกิน `GPS_POOR_M`
+ */
+export function flagOf(
+  data: EvalBoardData,
+  req: string,
+  trainingDays: Set<string>,
+): { level: EvalLevel; reasons: string[]; date: string } | null {
+  const days = data.byReq.get(req);
+  const flag = personFlag([...(days?.values() ?? [])], trainingDays, data.today);
+  if (flag || !activeIn(data, req)) return flag;
+  const checks = data.checkins.get(req);
+  const yesterday = addDaysISO(data.today, -1);
+  if (trainingDays.has(yesterday) && !checks?.has(yesterday)) {
+    return { level: "watch", reasons: ["เมื่อวานไม่ได้ลงเวลาฝึก"], date: yesterday };
+  }
+  for (const iso of [data.today, yesterday]) {
+    const c = checks?.get(iso);
+    if (c?.startGeo && c.startGeo.acc > GPS_POOR_M) {
+      return { level: "watch", reasons: [`GPS คลาดเคลื่อน ± ${c.startGeo.acc} ม.`], date: iso };
+    }
+  }
+  return null;
+}
+
+/** ข้อความสั้นของการลงเวลาวันหนึ่ง — ช่องในตาราง (`trainee-cell.tsx`) · ว่าง = ไม่ได้ลง */
+export function checkinLabel(data: EvalBoardData, driver: TraineeBoardDriver, iso: string): string {
+  const c = data.checkins.get(evalReqOf(driver))?.get(iso);
+  if (!c) return "";
+  const end = c.endAt ? bangkokTime(c.endAt) : dayState(c, data.today) === "done" ? "ไม่ได้กดเสร็จ" : "กำลังฝึก";
+  return `${bangkokTime(c.startAt)}–${end}${c.source === "rc" ? " (RC ลงแทน)" : ""}`;
 }
 
 /** ใส่/แทนคำตอบหนึ่งใบ (หลังกด “ติดตามแล้ว”) — คืนก้อนใหม่ให้ React เห็นว่าเปลี่ยน */
@@ -71,9 +129,11 @@ export function markOf(
 ): DayMark | null {
   const req = evalReqOf(driver);
   if (!req) return null;
-  /* มีลิงก์แล้วเท่านั้นถึงนับ “ยังไม่ส่ง” — คนที่ยังไม่ได้รับลิงก์ไม่ควรขึ้นว่าขาดส่ง */
+  /* “ยังไม่ส่ง” = วันที่ฝึกเสร็จแล้วแต่ไม่มีคำตอบ หรือวันฝึกของคนที่ใช้ระบบลงเวลาแล้ว */
   const record = data.byReq.get(req)?.get(iso);
-  return dayMark(record, isTrainingDay && data.links.has(req), iso, data.today);
+  const c = data.checkins.get(req)?.get(iso);
+  const expected = (c ? dayState(c, data.today) === "done" : false) || (isTrainingDay && activeIn(data, req));
+  return dayMark(record, expected, iso, data.today);
 }
 
 /** คอลัมน์ “ประเมิน” — จุด 7 วันล่าสุด (ถึง `refDate`) + ชิปของวันนี้ · กด = ลิ้นชักรายคน */
@@ -93,15 +153,13 @@ export function EvalColumnCell({
   const req = evalReqOf(driver);
   if (!req) return <span className="text-12-5 text-mut/50">–</span>;
 
-  const link = data.links.has(req);
-  const days = data.byReq.get(req);
-  if (!link && !days?.size) {
-    return <span className="text-11-5 whitespace-nowrap text-mut/70">ยังไม่ส่งลิงก์</span>;
+  if (!activeIn(data, req)) {
+    return <span className="text-11-5 whitespace-nowrap text-mut/70">ยังไม่ลงเวลา</span>;
   }
 
   const week = Array.from({ length: 7 }, (_, i) => addDaysISO(refDate, i - 6));
   const today = markOf(data, driver, refDate, trainingDays.has(refDate));
-  const flag = personFlag([...(days?.values() ?? [])], trainingDays, data.today);
+  const flag = flagOf(data, req, trainingDays);
 
   return (
     <button
@@ -144,9 +202,8 @@ export function EvalAlertStrip({
   const flagged = rows.flatMap((row) => {
     const req = evalReqOf(row.driver);
     if (!req || row.driver.exitedOn) return [];
-    const days = data.byReq.get(req);
-    if (!data.links.has(req) && !days?.size) return [];
-    const flag = personFlag([...(days?.values() ?? [])], trainingDaysOf(row, year, month), data.today);
+    if (!activeIn(data, req)) return [];
+    const flag = flagOf(data, req, trainingDaysOf(row, year, month));
     return flag ? [{ driver: row.driver, flag }] : [];
   });
   if (!flagged.length) return null;

@@ -1,0 +1,469 @@
+import { randomBytes } from "node:crypto";
+import { ObjectId, type Collection } from "mongodb";
+
+import { hrCol } from "@/lib/db";
+import { mediaUrl } from "@/lib/media";
+import { deleteMedia, mediaKeys, putMedia } from "@/lib/s3";
+import { todayInBangkok } from "@/lib/record-case-flow";
+import { nicknameAnswer, readApplicationsWithSnapshot } from "./applications";
+import { applicantBirthDate } from "./form";
+import type { HrActor } from "./hr-document-records";
+import { RecruitmentError } from "./questions";
+import { getTraineeRecord, getTrainingRecords } from "./requisitions/onboarding-store";
+import { stageOf, trainingStart } from "./requisitions/onboarding";
+import type { OnboardingRecord } from "./requisitions/onboarding";
+import { positionLabel } from "./requisitions/types";
+import { getPublishedForm } from "./trainee-eval-form-store";
+import { evalsOfPerson, saveEval } from "./trainee-eval-store";
+import { EVAL_RATE_PER_HOUR, visibleQuestions } from "./trainee-eval";
+import {
+  PHOTO_MAX_BYTES,
+  PHOTO_RETENTION_DAYS,
+  dayState,
+  parseGeo,
+  type CheckinRecord,
+  type CheckinSource,
+  type GeoPoint,
+  type TrainDay,
+  type TrainPerson,
+  type TrainPortalData,
+} from "./trainee-checkin";
+
+/**
+ * ลงเวลาฝึกงาน + session ของหน้า `/recruitment/train` — **ฝั่งเซิร์ฟเวอร์เท่านั้น** (กติกาที่หัว `trainee-checkin.ts`)
+ *
+ * - session `_id` = token 256 บิต ผูก `requisitionId` + `applicationId` — คำขอเดียวกันอาจเปลี่ยนคนได้
+ *   (`pastOnboarding`) จึงต้องตรงกับใบสมัครที่ผูกอยู่ตอนนี้ด้วย · ใช้ได้ตราบที่ยังขั้นฝึกงาน
+ * - ยืนยันวันเกิดผิด `FAIL_LIMIT` ครั้งใน `FAIL_WINDOW_MS` = ล็อกคนนั้น (แถว `fail:<requisitionId>` ในคอลเลกชันเดียวกัน)
+ * - แถวลงเวลาเก็บ `applicationId` — หน้าคนขับเห็นเฉพาะของใบตัวเอง (คนก่อนบนคำขอเดียวกันไม่ปน)
+ */
+
+interface SessionDoc {
+  _id: string;
+  requisitionId: string;
+  applicationId: string;
+  createdAt: string;
+  lastSeenAt: string;
+  meta?: { ip: string; userAgent: string };
+  /** นับการเขียนต่อชั่วโมง (`hour` = `YYYY-MM-DDTHH` UTC) */
+  rate?: { hour: string; n: number };
+}
+
+interface FailDoc {
+  _id: string;
+  requisitionId: string;
+  n: number;
+  since: string;
+}
+
+interface CheckinDoc {
+  _id: string;
+  requisitionId: string;
+  applicationId: string;
+  date: string;
+  source: CheckinSource;
+  startAt: string;
+  startGeo?: GeoPoint;
+  photoKey?: string;
+  photoPurgedAt?: string;
+  endAt?: string;
+  endGeo?: GeoPoint;
+  rc?: { by: string; at: string; note: string };
+  meta?: { ip: string; userAgent: string };
+}
+
+const FAIL_LIMIT = 5;
+const FAIL_WINDOW_MS = 15 * 60_000;
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function sessions(): Promise<Collection<SessionDoc | FailDoc>> {
+  return hrCol<SessionDoc | FailDoc>("traineeTrainSessions");
+}
+
+function checkins(): Promise<Collection<CheckinDoc>> {
+  return hrCol<CheckinDoc>("traineeCheckins");
+}
+
+const checkinId = (requisitionId: string, date: string) => `${requisitionId}:${date}`;
+const nameOf = (r: OnboardingRecord) => r.match?.fullName || r.hireName;
+
+function toRecord(doc: CheckinDoc, today: string): CheckinRecord {
+  return {
+    id: doc._id,
+    requisitionId: doc.requisitionId,
+    date: doc.date,
+    source: doc.source,
+    startAt: doc.startAt,
+    endAt: doc.endAt ?? null,
+    endAuto: !doc.endAt && doc.date < today,
+    startGeo: doc.startGeo ?? null,
+    endGeo: doc.endGeo ?? null,
+    photoUrl: doc.photoKey ? mediaUrl(doc.photoKey) : null,
+    photoPurgedAt: doc.photoPurgedAt ?? null,
+    rc: doc.rc ?? null,
+  };
+}
+
+/* ---------------------------------------------------------------- รายชื่อ */
+
+type AppLite = { birth: string; nickname: string };
+
+/** วันเกิด + ชื่อเล่นของใบสมัคร — วันเกิดที่ตอบในฟอร์ม, ไม่มีค่อยใช้ที่อ่านจากบัตร */
+async function readApps(ids: string[]): Promise<Map<string, AppLite>> {
+  const valid = ids.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
+  if (!valid.length) return new Map();
+  const docs = await readApplicationsWithSnapshot<{ answers?: Record<string, unknown>; documents?: { birthDate?: string } }>(
+    [{ $match: { _id: { $in: valid } } }],
+    { answers: 1, "documents.birthDate": 1 },
+  );
+  return new Map(
+    docs.map((d) => {
+      const doc = d as Parameters<typeof applicantBirthDate>[0] & typeof d;
+      const fromDoc = d.documents?.birthDate ?? "";
+      return [
+        d._id.toHexString(),
+        { birth: applicantBirthDate(doc) || (ISO.test(fromDoc) ? fromDoc : ""), nickname: nicknameAnswer(doc) },
+      ];
+    }),
+  );
+}
+
+let listCache: { at: number; rows: TrainPerson[] } | null = null;
+
+/** คนที่อยู่ขั้นฝึกงานตอนนี้ — หน้าเลือกชื่อ · จำไว้ 60 วินาที (ทุกคนเปิดพร้อมกันตอนเช้า) */
+export async function listTrainPeople(): Promise<TrainPerson[]> {
+  if (listCache && Date.now() - listCache.at < 60_000) return listCache.rows;
+  const records = await getTrainingRecords();
+  const apps = await readApps(records.map((r) => r.match!.applicationId));
+  const rows = records
+    .map((r) => ({
+      id: r.id,
+      name: nameOf(r),
+      nickname: apps.get(r.match!.applicationId)?.nickname ?? "",
+      plant: r.plant,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "th"));
+  listCache = { at: Date.now(), rows };
+  return rows;
+}
+
+/* ---------------------------------------------------------------- session */
+
+/** คำขอนี้ยังฝึกงานอยู่ และใบสมัครที่ผูกตอนนี้คือใบเดียวกับ session */
+async function trainee(requisitionId: string, applicationId?: string) {
+  const found = await getTraineeRecord(requisitionId);
+  if (!found || stageOf(found.record) !== "training" || !found.record.match) return null;
+  if (applicationId && found.record.match.applicationId !== applicationId) return null;
+  return found;
+}
+
+/** วันเกิดตรงกัน — ใบสมัครบางใบกรอกปีเป็น พ.ศ. ในช่อง ค.ศ. จึงยอมปีที่ต่างกัน 543 พอดี */
+function sameBirth(stored: string, given: string): boolean {
+  if (stored === given) return true;
+  if (stored.slice(4) !== given.slice(4)) return false;
+  return Math.abs(Number(stored.slice(0, 4)) - Number(given.slice(0, 4))) === 543;
+}
+
+export async function startSession(
+  input: unknown,
+  meta: { ip: string; userAgent: string },
+): Promise<{ session: string }> {
+  const body = (input ?? {}) as { id?: unknown; birthDate?: unknown };
+  const id = typeof body.id === "string" ? body.id : "";
+  const birthDate = typeof body.birthDate === "string" ? body.birthDate : "";
+  const found = await trainee(id);
+  if (!found) throw new RecruitmentError("ไม่พบชื่อนี้ในรายชื่อฝึกงาน — โหลดหน้าใหม่แล้วเลือกอีกครั้ง");
+  if (!ISO.test(birthDate)) throw new RecruitmentError("เลือกวันเกิดให้ครบ");
+
+  const col = await sessions();
+  const failId = `fail:${id}`;
+  const fail = (await col.findOne({ _id: failId })) as FailDoc | null;
+  const fresh = fail && Date.now() - Date.parse(fail.since) < FAIL_WINDOW_MS;
+  if (fresh && fail.n >= FAIL_LIMIT) throw new RecruitmentError("ลองผิดหลายครั้งเกินไป — รอ 15 นาทีแล้วลองใหม่ หรือติดต่อ RC");
+
+  const applicationId = found.record.match!.applicationId;
+  const app = (await readApps([applicationId])).get(applicationId);
+  if (!app?.birth) throw new RecruitmentError("ยังไม่มีวันเกิดในใบสมัคร — ติดต่อเจ้าหน้าที่ RC");
+
+  if (!sameBirth(app.birth, birthDate)) {
+    await col.updateOne(
+      { _id: failId },
+      fresh ? { $inc: { n: 1 } } : { $set: { requisitionId: id, n: 1, since: new Date().toISOString() } },
+      { upsert: true },
+    );
+    throw new RecruitmentError("วันเกิดไม่ตรงกับใบสมัคร");
+  }
+
+  await col.deleteOne({ _id: failId });
+  const now = new Date().toISOString();
+  const doc: SessionDoc = {
+    _id: randomBytes(32).toString("base64url"),
+    requisitionId: id,
+    applicationId,
+    createdAt: now,
+    lastSeenAt: now,
+    meta,
+  };
+  await col.insertOne(doc);
+  return { session: doc._id };
+}
+
+/** “ไม่ใช่ฉัน” — ลบ session ของเครื่องนี้ */
+export async function endSession(token: string): Promise<void> {
+  if (validToken(token)) await (await sessions()).deleteOne({ _id: token, requisitionId: { $exists: true } });
+}
+
+const validToken = (token: string | null): token is string =>
+  typeof token === "string" && /^[A-Za-z0-9_-]{40,60}$/.test(token);
+
+/** session → คนที่ยังฝึกงาน · ไม่ผ่าน = `null` (หน้าคนขับกลับไปเลือกชื่อ) */
+async function resolve(token: string | null) {
+  if (!validToken(token)) return null;
+  const col = await sessions();
+  const session = (await col.findOne({ _id: token })) as SessionDoc | null;
+  if (!session?.applicationId) return null;
+  const found = await trainee(session.requisitionId, session.applicationId);
+  if (!found) return null;
+  void col.updateOne({ _id: token }, { $set: { lastSeenAt: new Date().toISOString() } }).catch(() => undefined);
+  return { session, ...found };
+}
+
+export class SessionGone extends Error {}
+
+async function mustResolve(token: string | null) {
+  const found = await resolve(token);
+  if (!found) throw new SessionGone();
+  return found;
+}
+
+/** นับการเขียนต่อชั่วโมงต่อ session — เกิน = ปฏิเสธ */
+async function takeRate(token: string): Promise<void> {
+  const col = (await sessions()) as unknown as Collection<SessionDoc>;
+  const hour = new Date().toISOString().slice(0, 13);
+  const inc = await col.updateOne(
+    { _id: token, "rate.hour": hour, "rate.n": { $lt: EVAL_RATE_PER_HOUR } },
+    { $inc: { "rate.n": 1 } },
+  );
+  if (inc.matchedCount) return;
+  const reset = await col.updateOne({ _id: token, "rate.hour": { $ne: hour } }, { $set: { rate: { hour, n: 1 } } });
+  if (!reset.matchedCount) throw new RecruitmentError("ส่งถี่เกินไป — รอสักครู่แล้วลองใหม่");
+}
+
+/* ---------------------------------------------------------------- หน้าคนขับ */
+
+const dayNumber = (dates: string[], iso: string) => dates.filter((d) => d < iso).length + 1;
+
+/** แถวลงเวลาของใบนี้ในช่วงฝึกครั้งนี้ */
+async function ownCheckins(requisitionId: string, applicationId: string, record: OnboardingRecord) {
+  const start = trainingStart(record);
+  return (await checkins())
+    .find({ requisitionId, applicationId, ...(start ? { date: { $gte: start } } : {}) })
+    .sort({ date: -1 })
+    .toArray();
+}
+
+export async function loadTrainPortal(token: string | null): Promise<TrainPortalData> {
+  const { session, record, trainingDates } = await mustResolve(token);
+  const today = todayInBangkok();
+  const [rows, form, evals, apps] = await Promise.all([
+    ownCheckins(session.requisitionId, session.applicationId, record),
+    getPublishedForm(),
+    evalsOfPerson(session.requisitionId),
+    readApps([session.applicationId]),
+  ]);
+  const byDate = new Map(evals.map((e) => [e.date, e]));
+
+  const days: TrainDay[] = rows.map((c) => {
+    const e = byDate.get(c.date);
+    return {
+      date: c.date,
+      trainingDay: dayNumber(trainingDates, c.date),
+      state: dayState({ endAt: c.endAt ?? null, date: c.date }, today),
+      source: c.source,
+      startAt: c.startAt,
+      endAt: c.endAt ?? null,
+      evaluated: Boolean(e),
+      answers: e?.answers ?? null,
+      evaluatedAt: e ? e.updatedAt || e.submittedAt : null,
+    };
+  });
+
+  return {
+    requisitionId: session.requisitionId,
+    name: nameOf(record),
+    nickname: apps.get(session.applicationId)?.nickname ?? "",
+    position: positionLabel(record),
+    plant: record.plant,
+    trainer: record.trainer?.name ?? "",
+    today,
+    trainingDay: dayNumber(trainingDates, today),
+    days,
+    form: { version: form.version, questions: visibleQuestions(form.questions) },
+  };
+}
+
+export async function checkIn(
+  token: string | null,
+  form: FormData | null,
+  meta: { ip: string; userAgent: string },
+): Promise<{ startAt: string }> {
+  const { session } = await mustResolve(token);
+  const photo = form?.get("photo");
+  const geo = parseGeo({ lat: form?.get("lat"), lng: form?.get("lng"), acc: form?.get("acc") });
+  if (!(photo instanceof File) || !photo.size) throw new RecruitmentError("ถ่ายรูปก่อนเริ่มฝึก");
+  if (!PHOTO_TYPES.includes(photo.type)) throw new RecruitmentError("รูปต้องเป็น JPG / PNG / WebP");
+  if (photo.size > PHOTO_MAX_BYTES) throw new RecruitmentError("รูปใหญ่เกินไป — ถ่ายใหม่อีกครั้ง");
+  if (!geo) throw new RecruitmentError("ยังไม่ได้ตำแหน่ง GPS — เปิดตำแหน่งแล้วลองใหม่");
+  await takeRate(session._id);
+
+  const date = todayInBangkok();
+  const col = await checkins();
+  const _id = checkinId(session.requisitionId, date);
+  if (await col.findOne({ _id }, { projection: { _id: 1 } })) throw new RecruitmentError("วันนี้ลงเวลาเริ่มฝึกไปแล้ว");
+
+  const photoKey = mediaKeys.traineeCheckin(session.requisitionId, date, photo.type);
+  await putMedia(photoKey, photo);
+  const startAt = new Date().toISOString();
+  try {
+    await col.insertOne({
+      _id,
+      requisitionId: session.requisitionId,
+      applicationId: session.applicationId,
+      date,
+      source: "self",
+      startAt,
+      startGeo: geo,
+      photoKey,
+      meta,
+    });
+  } catch (err) {
+    /* กดซ้ำสองเครื่องพร้อมกัน — ทิ้งรูปที่เพิ่งอัป ไม่ให้ค้างใน bucket */
+    await deleteMedia(photoKey).catch(() => undefined);
+    if ((err as { code?: number }).code === 11000) throw new RecruitmentError("วันนี้ลงเวลาเริ่มฝึกไปแล้ว");
+    throw err;
+  }
+  return { startAt };
+}
+
+export async function finishDay(token: string | null, input: unknown): Promise<{ endAt: string }> {
+  const { session } = await mustResolve(token);
+  const geo = parseGeo(input);
+  if (!geo) throw new RecruitmentError("ยังไม่ได้ตำแหน่ง GPS — เปิดตำแหน่งแล้วลองใหม่");
+  await takeRate(session._id);
+  const endAt = new Date().toISOString();
+  const res = await (await checkins()).updateOne(
+    { _id: checkinId(session.requisitionId, todayInBangkok()), applicationId: session.applicationId, endAt: { $exists: false } },
+    { $set: { endAt, endGeo: geo } },
+  );
+  if (!res.matchedCount) throw new RecruitmentError("ยังไม่ได้เริ่มฝึกวันนี้ หรือกดฝึกเสร็จไปแล้ว");
+  return { endAt };
+}
+
+/** ประเมินวันหนึ่ง — ต้องเป็นวันที่ลงเวลาแล้วและเสร็จแล้ว (ย้อนหลังได้ทุกวันในช่วงฝึกนี้) */
+export async function submitTrainEval(
+  token: string | null,
+  input: unknown,
+  meta: { ip: string; userAgent: string },
+) {
+  const { session, record, trainingDates } = await mustResolve(token);
+  const date = typeof (input as { date?: unknown } | null)?.date === "string" ? (input as { date: string }).date : "";
+  const row = ISO.test(date)
+    ? await (await checkins()).findOne({ _id: checkinId(session.requisitionId, date), applicationId: session.applicationId })
+    : null;
+  const start = trainingStart(record);
+  if (!row || (start && date < start)) throw new RecruitmentError("วันนั้นยังไม่ได้ลงเวลาฝึก");
+  if (dayState({ endAt: row.endAt ?? null, date }, todayInBangkok()) !== "done") {
+    throw new RecruitmentError("กด “ฝึกเสร็จ” ก่อน แล้วค่อยประเมิน");
+  }
+  await takeRate(session._id);
+  return saveEval(session.requisitionId, record, trainingDates, input, meta);
+}
+
+/* ---------------------------------------------------------------- ฝั่ง RC */
+
+/** แถวลงเวลาช่วงวันที่ — ตารางสถานะฝึกงานโหลดพร้อมผลประเมิน (`listEvalMonth()`) */
+export async function listCheckins(from: string, to: string): Promise<CheckinRecord[]> {
+  const today = todayInBangkok();
+  const docs = await (await checkins())
+    .find({ date: { $gte: from, $lte: to } }, { projection: { meta: 0 } })
+    .toArray();
+  return docs.map((d) => toRecord(d, today));
+}
+
+/** RC ลงเวลาแทน — วันที่คนขับลืม · ไม่มีรูป/GPS · แก้ได้เฉพาะแถวที่ RC ลงเอง */
+export async function rcCheckin(id: string, input: unknown, actor: HrActor): Promise<CheckinRecord> {
+  const [requisitionId, date] = id.split(":");
+  const body = (input ?? {}) as { start?: unknown; end?: unknown; note?: unknown };
+  const start = typeof body.start === "string" ? body.start : "";
+  const end = typeof body.end === "string" ? body.end : "";
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 300) : "";
+  if (!ISO.test(date ?? "") || date > todayInBangkok()) throw new RecruitmentError("วันที่ไม่ถูกต้อง");
+  if (!HHMM.test(start) || !HHMM.test(end) || end <= start) throw new RecruitmentError("ใส่เวลาเริ่ม–เสร็จให้ถูกต้อง");
+  if (!note) throw new RecruitmentError("ใส่เหตุผลที่ลงแทน");
+
+  const found = await getTraineeRecord(requisitionId);
+  if (!found?.record.match) throw new RecruitmentError("คำขอนี้ไม่มีใบสมัครผูก — ลงเวลาไม่ได้");
+  const col = await checkins();
+  const existing = await col.findOne({ _id: id });
+  if (existing && existing.source !== "rc") throw new RecruitmentError("คนขับลงเวลาวันนี้เองแล้ว — แก้แทนไม่ได้");
+
+  const at = (hhmm: string) => new Date(`${date}T${hhmm}:00+07:00`).toISOString();
+  const doc = await col.findOneAndUpdate(
+    { _id: id },
+    {
+      $set: {
+        requisitionId,
+        applicationId: found.record.match.applicationId,
+        date,
+        source: "rc" as const,
+        startAt: at(start),
+        endAt: at(end),
+        rc: { by: actor.name, at: new Date().toISOString(), note },
+      },
+    },
+    { upsert: true, returnDocument: "after", projection: { meta: 0 } },
+  );
+  return toRecord(doc!, todayInBangkok());
+}
+
+export async function deleteRcCheckin(id: string): Promise<void> {
+  const res = await (await checkins()).deleteOne({ _id: id, source: "rc" });
+  if (!res.deletedCount) throw new RecruitmentError("ลบได้เฉพาะเวลาที่ RC ลงแทน");
+}
+
+/* ---------------------------------------------------------------- ลบรูปตามรอบ */
+
+export interface CheckinPurgeReport {
+  dryRun: boolean;
+  purged: { id: string; startAt: string }[];
+  failed: { id: string; error: string }[];
+}
+
+/**
+ * ลบเซลฟี่ที่ลงเวลาไว้ครบ `PHOTO_RETENTION_DAYS` วัน — เรียกจาก cron `media-retention` วันละครั้ง
+ * ลบ S3 ก่อนแล้วค่อยล้าง `photoKey` (ล้มกลางทาง = รอบหน้าลองใหม่ได้) · เวลา + GPS เก็บต่อ
+ */
+export async function purgeCheckinPhotos({ dryRun = false }: { dryRun?: boolean } = {}): Promise<CheckinPurgeReport> {
+  const cutoff = new Date(Date.now() - PHOTO_RETENTION_DAYS * 86_400_000).toISOString();
+  const col = await checkins();
+  const due = await col
+    .find({ photoKey: { $exists: true }, startAt: { $lt: cutoff } }, { projection: { photoKey: 1, startAt: 1 } })
+    .limit(500)
+    .toArray();
+  const report: CheckinPurgeReport = { dryRun, purged: [], failed: [] };
+  for (const doc of due) {
+    try {
+      if (!dryRun) {
+        await deleteMedia(doc.photoKey!);
+        await col.updateOne({ _id: doc._id }, { $unset: { photoKey: "" }, $set: { photoPurgedAt: new Date().toISOString() } });
+      }
+      report.purged.push({ id: doc._id, startAt: doc.startAt });
+    } catch (err) {
+      report.failed.push({ id: doc._id, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return report;
+}
+
