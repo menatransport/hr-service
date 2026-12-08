@@ -52,13 +52,26 @@ import { LEVEL_DOT, LEVEL_LABEL, type DayMark } from "@/app/recruitment/_lib/tra
  */
 
 /**
- * ตัวเลือกในดรอปดาวน์ — **ไม่มีกลุ่มพ้นสภาพ (`ลอ`/`ปอ`)** (Bew 21 พ.ย. 2569): พ้นสภาพกดที่ตารางผู้สมัคร →
- * สถานะ → ยกเลิก จุดเดียว แล้วระบบลงรหัสในช่องนี้ให้เอง · ช่องที่เป็น `ลอ`/`ปอ` แล้วจึงกดแก้ไม่ได้ (แสดงผลอย่างเดียว)
+ * ตัวเลือกในดรอปดาวน์ — **ไม่มีรหัสพ้นสภาพ (`ลอ`/`ปอ`) ให้บันทึกตรง** (Bew 21 พ.ย. 2569): พ้นสภาพต้องผ่าน
+ * กล่องยกเลิกของตารางผู้สมัครจุดเดียว แล้วระบบลงรหัสในช่องนี้ให้เอง · ช่องที่เป็น `ลอ`/`ปอ` แล้วจึงกดแก้ไม่ได้
  */
 const PICK_GROUPS = WORK_STATUS_GROUPS.map((g) => ({
   ...g,
   options: g.options.filter((o) => !isExitStatus(o.value)),
 })).filter((g) => g.options.length);
+
+/**
+ * กลุ่มพ้นสภาพต่อจากกลุ่มฝึกงาน (Bew 8 ธ.ค. 2569) — **ไม่บันทึกลงช่อง** เลือกแล้วเปิดกล่องยกเลิกใบสมัคร
+ * ตัวเดียวกับสถานะ → ยกเลิก (`onExit`) ให้เลือกเหตุผลต่อตามปกติ · ค่าเป็นคีย์ภายใน ไม่ใช่รหัสสถานะ
+ */
+const EXIT_PREFIX = "exit:";
+const EXIT_GROUP = {
+  label: "พ้นสภาพ (เปิดกล่องยกเลิก)",
+  /* บรรทัดเดียว (Bew 8 ธ.ค. 2569) — ทั้งสามเปิดกล่องเดียวกัน แยกข้อไปก็ไม่ได้ต่างกัน */
+  options: [{ value: `${EXIT_PREFIX}open`, label: "ลาออก / ยกเลิก / ปลด" }],
+};
+/* ต่อจากกลุ่มฝึกงาน (Bew 8 ธ.ค. 2569) — ชุดที่ RC ใช้กับคนฝึกงานอยู่ใกล้กัน */
+const PICK_GROUPS_WITH_EXIT = [PICK_GROUPS[0], EXIT_GROUP, ...PICK_GROUPS.slice(1)];
 
 const CLIP_TOP = "polygon(0 0, 100% 0, 0 100%)";
 const CLIP_BOTTOM = "polygon(100% 0, 100% 100%, 0 100%)";
@@ -84,6 +97,8 @@ export interface TraineeCellProps {
   evalMark?: DayMark | null;
   /** การลงเวลาฝึกงานของวันนั้น (`checkinLabel()`) — จุดมุมซ้ายล่าง · ลงเวลาแต่ไม่ใช่ `ฝ` = ขอบเตือนให้ RC ตรวจ */
   checkin?: string;
+  /** มี = ดรอปดาวน์มีกลุ่มลาออก/ยกเลิก/ปลด → เปิดกล่องยกเลิกของหน้าผู้สมัคร (วันที่ออก = วันของช่อง) */
+  onExit?: (drivercode: string, iso: string) => void;
 }
 
 export const TraineeCell = memo(function TraineeCell({
@@ -100,6 +115,7 @@ export const TraineeCell = memo(function TraineeCell({
   onSaved,
   evalMark,
   checkin = "",
+  onExit,
 }: TraineeCellProps) {
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -113,6 +129,10 @@ export const TraineeCell = memo(function TraineeCell({
 
   /* รหัสที่ขึ้นรายงาน RC Alert (ลากิจ/ลาป่วย/ขาดงาน/ปลด/ลาออก) ถามเหตุผลก่อน · ที่เหลือบันทึกทันที */
   function pick(code: string) {
+    if (code.startsWith(EXIT_PREFIX)) {
+      onExit?.(drivercode, iso);
+      return;
+    }
     if (code && reasonRuleOf(code)) setAsking(code);
     else void save(code, "");
   }
@@ -233,7 +253,7 @@ export const TraineeCell = memo(function TraineeCell({
         <Select
           value={manual}
           onChange={pick}
-          groups={PICK_GROUPS}
+          groups={onExit ? PICK_GROUPS_WITH_EXIT : PICK_GROUPS}
           label={`สถานะของ ${driverName} วันที่ ${formatThaiDate(iso)}`}
           searchPlaceholder="ค้นหารหัสหรือความหมาย…"
           clearable

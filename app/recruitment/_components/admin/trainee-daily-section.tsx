@@ -88,8 +88,11 @@ export function TraineeDailySection({
   toolbarSlot,
   filters,
   onDaySaved,
+  onExit,
 }: {
   pool: TraineePerson[];
+  /** ลาออก/ยกเลิก/ปลด จากช่องวัน — ดู `onExit` ของ `TraineeMatrix` */
+  onExit?: (requisitionId: string, iso: string) => void;
   /** บันทึกช่องสำเร็จ — ส่งต่อจาก `TraineeMatrix` (หน้าผู้สมัครใช้ขยับสถานะรอรับรถทันที) */
   onDaySaved?: (requisitionId: string, iso: string, code: string, prev: string) => void;
   /** แถบของหน้าผู้สมัครที่ให้เครื่องมือของตาราง (เดือน · ค้นหา · สาขา · RC Alert · Excel) ไปอยู่ —
@@ -289,6 +292,7 @@ export function TraineeDailySection({
           toolbarSlot={toolbarSlot}
           filters={filters}
           onDaySaved={onDaySaved}
+          onExit={onExit}
         />
       ) : (
         <p role="status" className="flex items-center gap-2 py-6 text-13 text-mut">

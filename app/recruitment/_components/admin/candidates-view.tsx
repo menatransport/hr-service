@@ -21,6 +21,7 @@ import { ColumnMenu, type ColumnFilterOption } from "@/components/ui/column-menu
 import {
   BlacklistCell,
   BlacklistHitBadge,
+  CancelPrompt,
   CheckMark,
   InterviewCell,
   OwnerCell,
@@ -914,6 +915,18 @@ export function CandidatesView({
     });
   }, []);
 
+  /**
+   * ลาออก/ยกเลิก/ปลด จากช่องวันในแท็บสถานะฝึกงาน (Bew 8 ธ.ค. 2569) — เปิดกล่องยกเลิกตัวเดียวกับสถานะ → ยกเลิก
+   * วันที่ออกตั้งต้น = วันของช่อง · เก็บแค่ id + วัน แล้วค่อยหาใบตอนวาด ให้ `onExit` คงที่ (ช่องในตารางเป็น `memo`)
+   */
+  const [exitFor, setExitFor] = useState<{ requisitionId: string; iso: string } | null>(null);
+  const onDayExit = useCallback((requisitionId: string, iso: string) => setExitFor({ requisitionId, iso }), []);
+  const exitCandidate = useMemo(() => {
+    if (!exitFor) return null;
+    const appId = requisitions.find((r) => r.id === exitFor.requisitionId)?.match?.applicationId ?? exitFor.requisitionId;
+    return rows.find((a) => a.id === appId && a.status === "training") ?? null;
+  }, [exitFor, requisitions, rows]);
+
   /* จับเฉพาะใบที่รอการติดต่อ — จังหวะเดียวที่การเตือนมีประโยชน์คือก่อนยกหูโทร */
   const enriched = useMemo<Row[]>(
     () =>
@@ -1464,6 +1477,7 @@ export function CandidatesView({
             toolbarSlot={dailyToolbar}
             filters={mixerTabs}
             onDaySaved={onDaySaved}
+            onExit={onDayExit}
           />
         </div>
       ) : null}
@@ -1948,6 +1962,26 @@ export function CandidatesView({
             );
             if (rcFor.target && rcFor.application.status !== rcFor.target)
               void patchCandidate(rcFor.application.id, { status: rcFor.target });
+          }}
+        />
+      ) : null}
+
+      {exitFor && exitCandidate ? (
+        <CancelPrompt
+          candidate={exitCandidate}
+          jr={rqByApplication.get(exitCandidate.id)?.code ?? ""}
+          exitOnDefault={exitFor.iso}
+          onClose={() => setExitFor(null)}
+          onConfirm={(exitReason, exitReasonNote, blacklist, requisitionCancelReason, traineeExit) => {
+            setExitFor(null);
+            void patchCandidate(exitCandidate.id, {
+              status: "cancelled",
+              exitReason,
+              exitReasonNote,
+              blacklist,
+              ...(requisitionCancelReason ? { requisitionCancelReason } : {}),
+              ...(traineeExit ? { traineeExit } : {}),
+            });
           }}
         />
       ) : null}

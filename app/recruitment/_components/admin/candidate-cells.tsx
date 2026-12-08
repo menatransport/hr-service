@@ -345,14 +345,17 @@ export function StatusCell({
  * ที่ตั้งใจกด ไม่ใช่ค่าที่ติดมาเพราะกดผ่าน · เป็นสองปุ่มแบบเดียวกับ “ประเภทการรับ”
  * ในฟอร์มขอสรรหา ไม่ใช่ดรอปดาวน์ เพราะมีแค่สองค่าและต้องเห็นสถานะตลอด
  */
-function CancelPrompt({
+export function CancelPrompt({
   candidate,
   jr,
+  exitOnDefault,
   onConfirm,
   onClose,
 }: {
   candidate: ApplicationSummary;
   jr: string;
+  /** วันที่ออกตั้งต้น — มาจากช่องวันในแท็บสถานะฝึกงาน (ลาออก/ยกเลิก/ปลด) · ไม่ส่ง = วันนี้ */
+  exitOnDefault?: string;
   onConfirm: (
     reason: ExitReason,
     note: string,
@@ -368,7 +371,7 @@ function CancelPrompt({
   const trainee = candidate.status === "training";
   const today = todayInBangkok();
   const [exitKind, setExitKind] = useState<TraineeExitKind | "">("");
-  const [exitOn, setExitOn] = useState(today);
+  const [exitOn, setExitOn] = useState(exitOnDefault && exitOnDefault <= today ? exitOnDefault : today);
   const [exitNote, setExitNote] = useState("");
   const exitPicked = TRAINEE_EXITS.find((e) => e.value === exitKind) ?? null;
   const exitDateBad = Boolean(exitPicked) && (!exitOn || exitOn > today);

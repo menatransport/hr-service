@@ -106,9 +106,12 @@ export function TraineeMatrix({
   filters,
   toolbarSlot,
   onDaySaved,
+  onExit,
   evals,
 }: {
   board: TraineeBoard;
+  /** มี = ช่องวันมีตัวเลือกลาออก/ยกเลิก/ปลด → หน้าแม่เปิดกล่องยกเลิก · `requisitionId` ของแถว + วันของช่อง */
+  onExit?: (requisitionId: string, iso: string) => void;
   /**
    * แบบประเมินฝึกงาน (1 ธ.ค. 2569) — ส่งมา = คอลัมน์ “ประเมิน” ปักหลังทะเบียนรถ · จุดเล็กมุมช่องวัน ·
    * แถบ Alert เหนือตาราง · `onOpen` = เปิดลิ้นชักรายคน · ไม่ส่ง = ตารางเดิม (หน้าอื่นที่ฝังตารางนี้)
@@ -224,6 +227,10 @@ export function TraineeMatrix({
       onDaySaved?.(requisitionOf.get(drivercode) ?? "", iso, entry?.code ?? "", before);
     },
     [onDaySaved, requisitionOf],
+  );
+  const exitFromCell = useMemo(
+    () => (onExit ? (key: string, iso: string) => onExit(requisitionOf.get(key) ?? "", iso) : undefined),
+    [onExit, requisitionOf],
   );
 
   function goToMonth(month: string) {
@@ -476,6 +483,7 @@ export function TraineeMatrix({
                     /* กรอกย้อนหลังได้ไม่จำกัด — ตัดเฉพาะอนาคต และตอนอ่านของเดิมไม่สำเร็จ */
                     maxEntryISO={board.manualFailed ? "" : board.todayISO}
                     onSaved={applySaved}
+                    onExit={exitFromCell}
                     onEditVehicle={setEditingVehicle}
                     evals={evals}
                     evalRef={evalRef}
@@ -522,6 +530,7 @@ export function TraineeMatrix({
                           month={monthNo}
                           maxEntryISO={board.manualFailed ? "" : board.todayISO}
                           onSaved={applySaved}
+                          onExit={exitFromCell}
                           onEditVehicle={setEditingVehicle}
                           evals={evals}
                           evalRef={evalRef}
@@ -571,11 +580,13 @@ const MatrixRow = memo(function MatrixRow({
   month,
   maxEntryISO,
   onSaved,
+  onExit,
   onEditVehicle,
   evals,
   evalRef,
 }: {
   row: TraineeRow;
+  onExit?: (drivercode: string, iso: string) => void;
   evals?: { data: EvalBoardData; onOpen: (driver: TraineeBoardDriver) => void } | null;
   evalRef: string;
   days: { day: number; weekday: number }[];
@@ -756,6 +767,7 @@ const MatrixRow = memo(function MatrixRow({
             isStart={iso === driver.startDateISO}
             editable={Boolean(maxEntryISO && dailyKey) && iso <= maxEntryISO}
             onSaved={onSaved}
+            onExit={onExit}
             evalMark={evals && trainingDays ? markOf(evals.data, driver, iso, trainingDays.has(iso)) : null}
             checkin={evals ? checkinLabel(evals.data, driver, iso) : ""}
           />
