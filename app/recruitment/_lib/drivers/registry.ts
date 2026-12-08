@@ -40,6 +40,7 @@ import {
   type DriverWorkStatus,
   type TraineeDailyEntry,
   RQ_DAILY_PREFIX,
+  HANDOVER_CODE,
   EXIT_KIND_LABEL,
   TO_PJS_REASON_CODE,
   TRANSFER_REASON_CODE,
@@ -1806,6 +1807,71 @@ export async function moveRequisitionDaily(requisitionId: string, drivercode: st
   );
   await collection.deleteMany({ drivercode: from });
   return docs.length;
+}
+
+/** ผู้บันทึกของ `ฝ` ที่ระบบลงให้จากการลงเวลาฝึก — ใช้แยกจากของที่ RC กรอกเองตอนลบการลงเวลา */
+export const CHECKIN_DAILY_ACTOR = "checkin";
+const CHECKIN_DAILY_NOTE = "จากการลงเวลาฝึก";
+
+/** คีย์บันทึกรายวันของคำขอ — รหัส พจส. ถ้าผูกแล้ว (ตัวเขียน) + `rq:<id>` (ของเก่าที่ยังไม่ย้าย) */
+async function dailyKeysOfRequisition(requisitionId: string, { live = true } = {}): Promise<string[]> {
+  if (!ObjectId.isValid(requisitionId)) return [];
+  const rq = await (await hrCol("requisitions")).findOne(
+    { _id: new ObjectId(requisitionId), ...(live ? { status: { $ne: "cancelled" } } : {}) },
+    { projection: { drivercode: 1 } },
+  );
+  if (!rq) return [];
+  const code = str(rq.drivercode).trim();
+  return code ? [code, requisitionDailyKey(requisitionId)] : [requisitionDailyKey(requisitionId)];
+}
+
+/**
+ * ลงเวลาเริ่มฝึก (คนขับเอง/RC ลงแทน) → ลง `ฝ` ครึ่งล่างของช่องวันนั้นให้ (Bew 8 ธ.ค. 2569)
+ * - วันนั้นมีบันทึกอยู่แล้ว (ทุกรหัส) = ไม่ทับ · RC กรอกเองชนะเสมอ
+ * - อยู่ในรอบ `ร` (บันทึก `ร`/`ฝ` ล่าสุดก่อนวันนั้นคือ `ร`) = ข้าม — `ฝ` จะล้างรอบรอรับรถ
+ * คืน `true` = ลงให้แล้ว
+ */
+export async function markTrainingFromCheckin(requisitionId: string, dateISO: string): Promise<boolean> {
+  const keys = await dailyKeysOfRequisition(requisitionId);
+  if (!keys.length || !toIsoDate(dateISO)) return false;
+  const collection = await traineeDaily();
+  if (await collection.findOne({ _id: { $in: keys.map((k) => dailyId(k, dateISO)) } }, { projection: { _id: 1 } })) return false;
+  const [last] = await collection
+    .find({ drivercode: { $in: keys }, dateISO: { $lt: dateISO }, code: { $in: [HANDOVER_CODE, "ฝ"] } }, { projection: { code: 1 } })
+    .sort({ dateISO: -1 })
+    .limit(1)
+    .toArray();
+  if (last?.code === HANDOVER_CODE) return false;
+
+  const _id = dailyId(keys[0], dateISO);
+  const res = await collection.updateOne(
+    { _id },
+    {
+      $setOnInsert: {
+        _id,
+        drivercode: keys[0],
+        dateISO,
+        code: "ฝ",
+        note: CHECKIN_DAILY_NOTE,
+        recordedAt: new Date(),
+        recordedBy: CHECKIN_DAILY_ACTOR,
+      },
+    },
+    { upsert: true },
+  );
+  return res.upsertedCount > 0;
+}
+
+/** ลบการลงเวลา → ถอน `ฝ` ที่ระบบลงให้ (เฉพาะที่ยังไม่มีใครแก้ — RC แก้แล้ว `recordedBy` เปลี่ยน) */
+export async function unmarkTrainingFromCheckin(requisitionId: string, dateISO: string): Promise<void> {
+  /* คำขอยกเลิกไปแล้วก็ต้องถอนได้ — ไม่งั้น `ฝ` ของระบบค้าง */
+  const keys = await dailyKeysOfRequisition(requisitionId, { live: false });
+  if (!keys.length) return;
+  await (await traineeDaily()).deleteMany({
+    _id: { $in: keys.map((k) => dailyId(k, dateISO)) },
+    code: "ฝ",
+    recordedBy: CHECKIN_DAILY_ACTOR,
+  });
 }
 
 /**

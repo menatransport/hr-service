@@ -262,7 +262,11 @@ export function TraineeDailySection({
           trainingDays={trainingDaysOfDriver(evalPerson)}
           onClose={() => setEvalPerson(null)}
           onSaved={(record) => setEvalData((prev) => (prev ? withEval(prev, record) : prev))}
-          onCheckin={(id, record) => setEvalData((prev) => (prev ? withCheckin(prev, id, record) : prev))}
+          onCheckin={(id, record) => {
+            setEvalData((prev) => (prev ? withCheckin(prev, id, record) : prev));
+            /* ลงเวลาแทน/ลบ = เซิร์ฟเวอร์ลง/ถอน `ฝ` ให้ (8 ธ.ค. 2569) — โหลดเดือนนี้ใหม่ให้ช่องวันตาม */
+            void load(month);
+          }}
         />
       ) : null}
 

@@ -7,6 +7,7 @@ import { mediaUrl } from "@/lib/media";
 import { deleteMedia, mediaKeys, putMedia } from "@/lib/s3";
 import { todayInBangkok } from "@/lib/record-case-flow";
 import { nicknameAnswer, readApplicationsWithSnapshot } from "./applications";
+import { markTrainingFromCheckin, unmarkTrainingFromCheckin } from "./drivers/registry";
 import { applicantBirthDate } from "./form";
 import type { HrActor } from "./hr-document-records";
 import { RecruitmentError } from "./questions";
@@ -89,6 +90,11 @@ function checkins(): Promise<Collection<CheckinDoc>> {
 }
 
 const checkinId = (requisitionId: string, date: string) => `${requisitionId}:${date}`;
+
+/** ลง `ฝ` ในตารางฝึกงานให้ตามการลงเวลา (กติกาที่ `markTrainingFromCheckin()`) — พังก็ไม่ล้มการลงเวลา */
+async function markTraining(requisitionId: string, date: string): Promise<void> {
+  await markTrainingFromCheckin(requisitionId, date).catch((err) => console.warn("[trainee-checkin] ลง ฝ ไม่สำเร็จ —", err));
+}
 const nameOf = (r: OnboardingRecord) => r.match?.fullName || r.hireName;
 
 function toRecord(doc: CheckinDoc, today: string): CheckinRecord {
@@ -346,6 +352,7 @@ export async function checkIn(
     if ((err as { code?: number }).code === 11000) throw new RecruitmentError("วันนี้ลงเวลาเริ่มฝึกไปแล้ว");
     throw err;
   }
+  await markTraining(session.requisitionId, date);
 
   /* แจ้ง Google Chat หลังตอบคนขับไปแล้ว — Chat ช้า/ล่มไม่หน่วงการลงเวลา */
   after(async () => {
@@ -453,19 +460,23 @@ export async function rcCheckin(id: string, input: unknown, actor: HrActor): Pro
     },
     { upsert: true, returnDocument: "after", projection: { meta: 0 } },
   );
+  await markTraining(requisitionId, date);
   return toRecord(doc!, today);
 }
 
 /**
  * ลบการลงเวลาทั้งแถว (รวมเซลฟี่บน S3) — ให้คนขับลงใหม่ได้ (วันนี้) หรือ RC ลงแทนใหม่ ·
- * คำตอบแบบประเมินของวันนั้นไม่ถูกแตะ
+ * คำตอบแบบประเมินของวันนั้นไม่ถูกแตะ · `ฝ` ที่ระบบลงให้ถูกถอนด้วย (ที่ RC แก้แล้วไม่แตะ)
  */
 export async function deleteCheckin(id: string): Promise<void> {
   const col = await checkins();
-  const doc = await col.findOne({ _id: id }, { projection: { photoKey: 1 } });
+  const doc = await col.findOne({ _id: id }, { projection: { photoKey: 1, requisitionId: 1, date: 1 } });
   if (!doc) throw new RecruitmentError("ไม่พบการลงเวลานี้");
   if (doc.photoKey) await deleteMedia(doc.photoKey);
   await col.deleteOne({ _id: id });
+  await unmarkTrainingFromCheckin(doc.requisitionId, doc.date).catch((err) =>
+    console.warn("[trainee-checkin] ถอน ฝ ไม่สำเร็จ —", err),
+  );
 }
 
 /* ---------------------------------------------------------------- ลบรูปตามรอบ */
