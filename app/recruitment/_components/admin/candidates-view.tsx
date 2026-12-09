@@ -112,6 +112,7 @@ import {
 } from "@/app/recruitment/_lib/requisitions/types";
 import { ADMIN_ROOT } from "@/app/recruitment/_lib/admin-nav";
 import { thaiNumericCompare } from "@/lib/thai-order";
+import { mixerExperience, type MixerTone } from "@/app/recruitment/_lib/mixer-experience";
 
 /**
  * หน้า “ผู้สมัคร” — ตารางแบบสเปรดชีตที่ฝ่ายบุคคลทำงานได้จบในตารางเดียว
@@ -335,6 +336,15 @@ const COLUMNS = [
     text: () => "",
   },
   {
+    /* ประสบการณ์ขับรถโม่ปูนจากใบสมัคร ย่อเป็นชิป (`mixerExperience`) — แท็บฝึกงาน หน้าสถานะ (Bew 9 ธ.ค. 2569) */
+    id: "mixerExp",
+    label: "ประสบการณ์โม่",
+    width: "min-w-[112px]",
+    asc: "ก → ฮ",
+    desc: "ฮ → ก",
+    text: (a: Row) => mixerExperience(a.mixerExp)?.label ?? "ไม่ได้ตอบ",
+  },
+  {
     id: "contactOwner",
     label: "ผู้ติดต่อกลับ",
     width: "min-w-[160px]",
@@ -495,7 +505,7 @@ const TRAINING_COLUMNS: ColumnId[] = ["jr", "trainingStart"];
 const reserveColumns = (site?: RecruitSite): ColumnId[] => (site === "saraburi-bangpakong" ? ["customer"] : ["customer", "plant"]);
 
 /** คอลัมน์ผู้ฝึกงาน — โผล่เฉพาะตอนกรอง “ฝึกงาน” อย่างเดียว (Bew 5 พ.ย. 2569) */
-const TRAINEE_COLUMNS: ColumnId[] = ["drivercode", "position", "customer", "plant", "trainer", "trainDays", "orientation", "st", "vehicle", "criminal"];
+const TRAINEE_COLUMNS: ColumnId[] = ["drivercode", "position", "customer", "plant", "trainer", "trainDays", "orientation", "st", "vehicle", "criminal", "mixerExp"];
 
 /**
  * มุมมองฝึกงานมีลำดับคอลัมน์ของตัวเอง (Bew 5 พ.ย. 2569) — รหัสพนักงานย้ายไปอยู่ใต้ชื่อ · JR ตำแหน่ง ลูกค้า แพล้นท์ ต่อจากชื่อ
@@ -516,6 +526,7 @@ const TRAINEE_ORDER: ColumnId[] = [
   "st",
   "vehicle",
   "criminal",
+  "mixerExp",
   "status",
 ];
 
@@ -589,6 +600,7 @@ function candidateXlsxColumns(
       tone: (a) => (a.trainee?.repair ? "alert" : a.trainee?.vehicle ? "ok" : null),
     },
     { header: "เหตุผล (รถ)", width: 22, value: (a) => a.trainee?.repair?.label },
+    { header: "ประสบการณ์โม่", width: 40, value: (a) => a.mixerExp },
   ];
   return [
     { header: "เลขที่ใบสมัคร", width: 14, kind: "code", value: (a) => a.ref },
@@ -1732,6 +1744,12 @@ export function CandidatesView({
                         <CriminalRecordButton name={locked ? "" : a.fullName} site={rq?.branch ?? ""} />
                       </td>
                     );
+                  case "mixerExp":
+                    return (
+                      <td className="px-2 py-1.5">
+                        <MixerExpCell text={a.mixerExp} />
+                      </td>
+                    );
                   case "contactOwner":
                     return (
                       <td className="px-2 py-1.5">
@@ -2286,4 +2304,34 @@ function PersonMark({
 /** สาขาอีกฝั่ง — มีสองแท็บ ย้ายได้ทางเดียว */
 function otherSite(site: RecruitSite): RecruitSite {
   return RECRUIT_SITES.find((s) => s.key !== site)!.key;
+}
+
+const MIXER_TONE: Record<MixerTone, string> = {
+  ok: "border-st-ok-line bg-st-ok text-st-ok-ink",
+  live: "border-st-live-line bg-st-live text-st-live-ink",
+  sky: "border-st-sky-line bg-st-sky text-st-sky-ink",
+  done: "border-st-done-line bg-st-done text-st-done-ink",
+};
+
+/** ช่องประสบการณ์โม่ — ชิปสั้น + บรรทัดอุบัติเหตุ · ชี้ดูคำตอบเต็ม */
+function MixerExpCell({ text }: { text: string }) {
+  const exp = mixerExperience(text);
+  if (!exp) return <span className="text-mut">—</span>;
+  return (
+    <span className="inline-flex flex-col items-start gap-0.5" title={text}>
+      <span className={`rounded-full border px-2 py-px text-11-5 font-medium whitespace-nowrap ${MIXER_TONE[exp.tone]}`}>
+        {exp.label}
+      </span>
+      {exp.note ? (
+        <span
+          className={`inline-flex items-center gap-1 pl-1 text-10-5 leading-tight whitespace-nowrap ${
+            exp.noteTone === "alert" ? "font-medium text-alert" : exp.noteTone === "warn" ? "text-st-wait-ink" : "text-mut"
+          }`}
+        >
+          {exp.noteTone === "mut" ? null : <span aria-hidden className="size-1.5 rounded-full bg-current" />}
+          {exp.note}
+        </span>
+      ) : null}
+    </span>
+  );
 }

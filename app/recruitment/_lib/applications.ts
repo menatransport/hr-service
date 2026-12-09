@@ -166,6 +166,22 @@ function titleAnswer(doc: Pick<ApplicationDoc, "questionSnapshot" | "answers">):
 }
 
 /**
+ * ประสบการณ์ขับรถโม่ปูน — ข้อที่ป้ายมี “โม่ปูน”/“มิกเซอร์” (ไม่ใช่ข้อ “กี่ปี”) · ชุดตั้งต้นตอบ “เคย”
+ * ต่อปีจากข้อ “ขับรถมิกเซอร์มากี่ปี” เป็น “เคย · 3–5 ปี” · คอลัมน์แท็บฝึกงาน (Bew 9 ธ.ค. 2569)
+ */
+function mixerAnswer(doc: Pick<ApplicationDoc, "questionSnapshot" | "answers">): string {
+  const answer = (pick: (label: string) => boolean) => {
+    const question = doc.questionSnapshot?.find((q) => pick(q.label));
+    const value = question ? displayAnswer(doc.answers?.[question.key], question.options).trim() : "";
+    return value === "—" ? "" : value;
+  };
+  const value = answer((l) => /โม่ปูน|มิกเซอร์/.test(l) && !l.includes("กี่ปี"));
+  if (value !== "เคย") return value;
+  const years = answer((l) => /โม่ปูน|มิกเซอร์/.test(l) && l.includes("กี่ปี"));
+  return years ? `เคย · ${years}` : value;
+}
+
+/**
  * ชื่อเล่นที่ผู้สมัครตอบ — ข้อที่ป้ายมีคำว่า “ชื่อเล่น” (กติกาเดียวกับ `FACT_RULES.nickname` ใน
  * `hr-documents.ts`) · ตอบ “-” = ไม่มี · ทุกหน้าที่โชว์ “ชื่อ (ชื่อเล่น)” อ่านจากตัวนี้ (Bew 9 พ.ย. 2569)
  */
@@ -1339,6 +1355,7 @@ export async function listApplications(range?: { gte: string; lt: string }): Pro
       age: erasedOf(doc) ? null : applicantAge(doc, today),
       licenseType: erasedOf(doc) ? "" : doc.licenseType || "",
       hasLicenseImage: !erasedOf(doc) && Boolean(doc.hasLicenseImage),
+      mixerExp: erasedOf(doc) ? "" : mixerAnswer(doc),
       cancelledAt: status === "cancelled" ? doc.cancelledAt || doc.updatedAt : "",
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
