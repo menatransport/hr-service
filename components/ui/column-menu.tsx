@@ -212,6 +212,8 @@ export function ColumnMenu({
             if (!withSearch) return;
             // โฟกัสไปที่ช่องค้นหาแทนรายการแรก — ตัวเลือกเยอะคนจะพิมพ์ก่อนเสมอ
             e.preventDefault();
+            // จอสัมผัสไม่โฟกัสเอง — คีย์บอร์ดจะเด้งทับแผ่นเลื่อนทันทีที่เปิด (เหมือน SearchBox ใน field.tsx)
+            if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
             requestAnimationFrame(() => searchRef.current?.focus());
           }}
           /* จอเล็กตกลงเป็นแผ่นเลื่อนขึ้นจากขอบล่างเต็มความกว้าง — กฎอยู่ที่

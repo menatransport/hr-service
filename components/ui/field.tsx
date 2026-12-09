@@ -674,12 +674,39 @@ export function useOverlayCount(open: boolean) {
   useEffect(() => {
     if (!open) return;
     openDropdowns += 1;
+    const stopKeyboard = trackKeyboardInset();
     return () => {
+      stopKeyboard();
       setTimeout(() => {
         openDropdowns -= 1;
       }, 0);
     };
   }, [open]);
+}
+
+/**
+ * ความสูงของคีย์บอร์ดบนมือถือ → `--kb-inset` บน `<html>` ระหว่างที่ dropdown เปิด
+ *
+ * iOS Safari / Chrome Android ไม่หด layout viewport ตอนคีย์บอร์ดขึ้น — bottom sheet
+ * (`fixed; bottom: 0`) จึงจมอยู่ใต้คีย์บอร์ดทั้งแผ่น พิมพ์ค้นหาแล้วมองไม่เห็นรายการ
+ * · `globals.css` ยก sheet ขึ้นด้วยค่านี้ · เดสก์ท็อปไม่มี visualViewport เปลี่ยน ค่าจึงเป็น 0
+ */
+function trackKeyboardInset(): () => void {
+  const vv = typeof window === "undefined" ? null : window.visualViewport;
+  if (!vv) return () => {};
+  const root = document.documentElement;
+  const update = () => {
+    const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    root.style.setProperty("--kb-inset", `${Math.round(inset)}px`);
+  };
+  update();
+  vv.addEventListener("resize", update);
+  vv.addEventListener("scroll", update);
+  return () => {
+    vv.removeEventListener("resize", update);
+    vv.removeEventListener("scroll", update);
+    root.style.removeProperty("--kb-inset");
+  };
 }
 
 /**

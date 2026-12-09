@@ -971,9 +971,20 @@
 @media (width < 40rem) {
   [data-radix-popper-content-wrapper]:has(> [data-hrs-dropdown]) {
     position: fixed !important;
-    inset: auto 0 0 0 !important;
+    /* `--kb-inset` = ความสูงคีย์บอร์ด (ตั้งโดย `useOverlayCount` ใน field.tsx) — ยก sheet พ้นคีย์บอร์ด */
+    inset: auto 0 var(--kb-inset, 0px) 0 !important;
     min-width: 100% !important;
     transform: none !important;
+    /* Radix ใส่ `will-change: transform` ซึ่งทำให้กล่องนี้เป็น containing block ของ `fixed`
+       ฉากหลัง `::before` จึงหดเหลือแค่ขนาด sheet แทนที่จะจางทั้งจอ */
+    will-change: auto !important;
+  }
+
+  /* ต้อง `relative` — ไม่งั้นฉากหลัง `::before` (fixed) ที่อยู่ในกล่องเดียวกันวาดทับตัว sheet
+     รายการทั้งแผ่นเลยจางเป็นสีเทา · ความสูงหักคีย์บอร์ดออก ช่องค้นหาจะได้ไม่ล้นขอบบน */
+  [data-radix-popper-content-wrapper] > [data-hrs-dropdown] {
+    position: relative;
+    max-height: min(72dvh, calc(100dvh - var(--kb-inset, 0px) - 24px)) !important;
   }
 
   [data-radix-popper-content-wrapper]:has(> [data-hrs-dropdown])::before {

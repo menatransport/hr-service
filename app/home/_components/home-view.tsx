@@ -1,11 +1,10 @@
 "use client";
 
 import { ViewTransition, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Search, Sparkles, X } from "lucide-react";
+import { ArrowRight, Search, Sparkles } from "lucide-react";
 
 import { useVisibleModules } from "@/components/auth/menu-access-provider";
 import { Mascot } from "@/components/ui/mascot";
@@ -34,7 +33,7 @@ function useEntries() {
  *
  * - **เดสก์ท็อป “ไอคอนแอปจัดหมวด”** (แบบ A · 18 พ.ย. 2569): ฮีโร่เตี้ย + การ์ดกลุ่มงานกว้าง 80% ของจอ
  *   ในการ์ดแบ่งหมวดย่อย (`ModuleGroup.sections`) ไอคอนแอปสี่เหลี่ยม + ชื่อ (ไม่มีช่องค้นหา)
- * - **มือถือ “App Launcher”**: แท็บกลุ่ม + ไอคอนแอปสี่คอลัมน์
+ * - **มือถือ “App Launcher”** (ปรับ 9 ธ.ค. 2569): ฮีโร่เตี้ย + แท็บกลุ่ม + หมวดย่อยเดียวกับเดสก์ท็อป · ทั้งหน้าเลื่อนได้
  *
  * แถวเมนูบนเดสก์ท็อปห่อด้วย `<ViewTransition name="menu-<id>">` ชื่อเดียวกับแถวในแถบข้าง
  * ของหน้าใน (`components/module/module-nav.tsx`) — กดแล้วแถวบินไปเป็นแถบข้าง ·
@@ -64,7 +63,7 @@ export function HomeView({
   }, []);
 
   return (
-    <div className="h-dvh overflow-hidden">
+    <div className="lg:h-dvh lg:overflow-hidden">
       <DesktopHome user={user} firstName={firstName} />
       <MobileHome user={user} firstName={firstName} initialGroup={initialGroup} searchRef={mobileSearch} />
     </div>
@@ -216,6 +215,12 @@ function AppIcon({ item, parent }: { item: ModuleItem; parent?: ModuleItem }) {
 
 /* ───────────────────────────────────────── มือถือ · App Launcher */
 
+/**
+ * มือถือ/แท็บเล็ต (< lg) — ทั้งหน้าเลื่อนได้ตามปกติ (ไม่ล็อก h-dvh แล้วเลื่อนในกล่อง:
+ * แนวนอน/จอเตี้ยเคยเหลือที่ให้ไอคอนไม่กี่ px) · ฮีโร่เตี้ย · เนื้อหากว้างไม่เกิน 640px
+ * แท็บกลุ่ม + หมวดย่อยเดียวกับเดสก์ท็อป (`moduleSections` — เมนูลูกแตกเป็นไอคอนเลย ไม่มีโฟลเดอร์)
+ * · แท็บที่เลือกเขียนลง `?m=` ด้วย replaceState กด back จากหน้าในแล้วกลับมาแท็บเดิม
+ */
 function MobileHome({
   user,
   firstName,
@@ -225,80 +230,101 @@ function MobileHome({
   const [activeId, setActiveId] = useState<ModuleId>(initialGroup);
   const { modules } = useEntries();
   const current = modules.find((g) => g.id === activeId) ?? modules[0];
+  const sections = current ? moduleSections(current) : [];
+
+  const pick = (id: ModuleId) => {
+    setActiveId(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set("m", id);
+    window.history.replaceState(window.history.state, "", url);
+  };
 
   return (
-    <div className="app-shell relative flex h-full flex-col overflow-hidden text-white lg:hidden">
+    <div className="app-shell relative flex min-h-dvh flex-col text-white lg:hidden">
       <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-        <span className="shell-orb shell-orb-float absolute top-[120px] -left-[120px] size-[260px] opacity-85" />
+        <span className="shell-orb shell-orb-float absolute top-[70px] -left-[150px] size-[240px] opacity-70" />
       </div>
 
       <HomeHeader user={user} />
 
-      <div className="relative flex shrink-0 items-center gap-2.5 px-5 pb-[clamp(12px,2.6vh,24px)]">
-        <Mascot size={88} label="น้องมีนา" />
-        <p className="max-w-[230px] rounded-[18px_18px_18px_4px] bg-white px-3.5 py-2.5 text-13-5 leading-snug text-[#0b3a36] shadow-lg">
-          สวัสดีค่ะ <strong className="font-semibold text-[#0f766e]">คุณ{firstName}</strong>
-          <br />
-          เลือกเมนูที่ต้องการได้เลย
-        </p>
+      <div className="relative mx-auto flex w-full max-w-[704px] shrink-0 items-center gap-3 px-4 pt-1 pb-6 sm:px-8">
+        <Mascot size={56} label="น้องมีนา" />
+        <div className="min-w-0">
+          <h1 className="truncate font-display text-20 leading-tight font-semibold">
+            สวัสดีค่ะ <span className="text-[#ffe08a]">คุณ{firstName}</span>
+          </h1>
+          <p className="mt-0.5 text-13-5 text-white/85">เลือกเมนูที่ต้องการได้เลย</p>
+        </div>
       </div>
 
-      <main className="home-canvas relative flex min-h-0 flex-1 flex-col gap-3.5 rounded-t-[34px] px-4 pt-5 pb-[max(16px,env(safe-area-inset-bottom))] text-ink">
-        <MenuSearch
-          inputRef={searchRef}
-          inputClassName="h-[50px] border border-line bg-base-100 elev-card"
-          placeholder="ค้นหาเมนู…"
-        />
+      <main className="home-canvas relative flex-1 rounded-t-[28px] px-4 pt-5 pb-[max(24px,env(safe-area-inset-bottom))] text-ink">
+        <div className="mx-auto flex w-full max-w-[640px] flex-col gap-4">
+          <MenuSearch
+            inputRef={searchRef}
+            inputClassName="h-12 border border-line bg-base-100 elev-card"
+            placeholder="ค้นหาเมนู…"
+          />
 
-        <div
-          role="tablist"
-          aria-label="กลุ่มงาน"
-          className="grid shrink-0 gap-1 rounded-full border border-line bg-base-100 p-1 elev-card"
-          style={{ gridTemplateColumns: `repeat(${modules.length}, minmax(0, 1fr))` }}
-        >
-          {modules.map((g) => {
-            const active = g.id === current.id;
-            return (
-              <button
-                key={g.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveId(g.id)}
-                className={`tone-${g.id} h-10 cursor-pointer truncate rounded-full px-2 text-13-5 transition-all ${
-                  active ? "tone-soft font-semibold" : "font-medium text-mut"
-                }`}
-              >
-                {g.label}
-              </button>
-            );
-          })}
+          {modules.length > 1 ? (
+            <div
+              role="tablist"
+              aria-label="กลุ่มงาน"
+              className="grid shrink-0 gap-1 rounded-full border border-line bg-base-100 p-1 elev-card"
+              style={{ gridTemplateColumns: `repeat(${modules.length}, minmax(0, 1fr))` }}
+            >
+              {modules.map((g) => {
+                const active = g.id === current?.id;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => pick(g.id)}
+                    className={`tone-${g.id} flex h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2 text-14 transition-colors ${
+                      active ? "tone-soft font-semibold" : "font-medium text-mut"
+                    }`}
+                  >
+                    <g.icon size={17} strokeWidth={1.8} aria-hidden className="shrink-0" />
+                    <span className="truncate">{g.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
+          {/* ทุกเมนูถูกซ่อนหมด (สิทธิ์ของแผนกนี้ยังไม่ได้ตั้ง) */}
+          {current ? (
+            <section
+              key={current.id}
+              role="tabpanel"
+              aria-label={current.label}
+              className={`tone-${current.id} flex animate-pop-in flex-col gap-5 rounded-[24px] border border-line bg-base-100 px-3 pt-4 pb-5 elev-card`}
+            >
+              {sections.map((sec) => (
+                <div key={sec.id} className="flex flex-col gap-3">
+                  {sec.label ? (
+                    <div className="flex items-center gap-2.5 px-1.5 text-13 font-semibold text-mut">
+                      {sec.label}
+                      <span aria-hidden className="h-px flex-1 bg-line/70" />
+                    </div>
+                  ) : null}
+                  <ul className="grid grid-cols-[repeat(auto-fill,minmax(72px,1fr))] gap-x-1 gap-y-4">
+                    {sec.apps.map(({ item }) => (
+                      <li key={item.id} className="flex justify-center">
+                        <AppTile item={item} />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          ) : (
+            <p className="rounded-[24px] border border-line bg-base-100 px-5 py-10 text-center text-14 text-mut">
+              ยังไม่มีเมนูที่เปิดให้ใช้งาน · ติดต่อผู้ดูแลระบบ
+            </p>
+          )}
         </div>
-
-        {/* ทุกเมนูถูกซ่อนหมด (สิทธิ์ของแผนกนี้ยังไม่ได้ตั้ง) — ไม่มีแผงให้วาด */}
-        {current ? (
-        <section
-          key={current.id}
-          role="tabpanel"
-          aria-label={current.label}
-          className={`tone-${current.id} flex min-h-0 animate-pop-in flex-col gap-4 overflow-y-auto rounded-[28px] border border-line bg-base-100 px-4 pt-4 pb-5 elev-card`}
-        >
-          <div className="flex items-center gap-2">
-            <span aria-hidden className="tone-tile h-[22px] w-2 rounded-full" />
-            <h2 className="text-16 font-semibold">{current.label}</h2>
-            <span className="min-w-0 flex-1 truncate text-12 text-mut">· {current.tagline}</span>
-          </div>
-          <div className="grid grid-cols-4 gap-x-2 gap-y-4 sm:grid-cols-5 md:grid-cols-6">
-            {current.items.map((item) =>
-              item.children ? (
-                <SubGroupApp key={item.id} item={item} tone={current.id} />
-              ) : (
-                <AppTile key={item.id} item={item} />
-              ),
-            )}
-          </div>
-        </section>
-        ) : null}
       </main>
     </div>
   );
@@ -308,148 +334,37 @@ function AppTile({ item }: { item: ModuleItem }) {
   const tile = (
     <span className="relative">
       <span
-        className={`tone-tile grid size-[62px] place-items-center rounded-[22px] ${
+        className={`tone-tile grid size-14 place-items-center rounded-[18px] ${
           item.soon ? "opacity-55 grayscale" : ""
         }`}
       >
-        <item.icon size={26} strokeWidth={1.8} aria-hidden />
+        <item.icon size={24} strokeWidth={1.8} aria-hidden />
       </span>
       {item.soon ? (
-        <span className="absolute -top-1.5 -right-2 rounded-full bg-[#53635e] px-1.5 py-px text-9-5 font-semibold whitespace-nowrap text-white">
+        <span className="absolute -top-1.5 -right-3 rounded-full bg-[#53635e] px-1.5 py-px text-9-5 font-semibold whitespace-nowrap text-white">
           เร็ว ๆ นี้
         </span>
       ) : null}
     </span>
   );
+  const label = "line-clamp-2 text-12 leading-snug font-medium";
 
   if (item.soon) {
     return (
-      <span className="flex cursor-not-allowed flex-col items-center gap-2 text-center" title="เร็ว ๆ นี้">
+      <span className="flex w-full cursor-not-allowed flex-col items-center gap-2 px-0.5 text-center" title="เร็ว ๆ นี้">
         {tile}
-        <span className="text-12-5 leading-tight font-medium text-mut">{item.label}</span>
+        <span className={`${label} text-mut`}>{item.label}</span>
       </span>
     );
   }
   return (
     <Link
       href={item.href}
-      className="flex flex-col items-center gap-2 text-center transition-transform active:scale-95"
+      className="flex w-full flex-col items-center gap-2 rounded-[16px] px-0.5 py-1 text-center transition-transform outline-none focus-visible:ring-3 focus-visible:ring-primary active:scale-95"
     >
       {tile}
-      <span className="text-12-5 leading-tight font-medium">{item.label}</span>
+      <span className={label}>{item.label}</span>
     </Link>
-  );
-}
-
-/**
- * เมนูที่มี subgroup บนมือถือ — ไอคอนแอปแบบโฟลเดอร์
- * แตะแล้วกางแผ่นล่าง (bottom sheet) ให้เลือกเมนูย่อย · portal ไป `body` เพราะแผงแท็บเลื่อนได้
- * (ห่อด้วย `tone-*` ของแผงแม่ไม่ถึง จึงรับ `tone` มาตั้งเองบนแผ่นล่าง)
- */
-function SubGroupApp({
-  item,
-  tone,
-}: {
-  item: ModuleItem;
-  tone: ModuleId;
-}) {
-  const [open, setOpen] = useState(false);
-  const children = item.children ?? [];
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open]);
-
-  return (
-    <>
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen(true)}
-        className="flex cursor-pointer flex-col items-center gap-2 text-center transition-transform active:scale-95"
-      >
-        <span className="relative">
-          <span className="tone-tile grid size-[62px] place-items-center rounded-[22px]">
-            <item.icon size={26} strokeWidth={1.8} aria-hidden />
-          </span>
-        </span>
-        <span className="text-12-5 leading-tight font-medium">{item.label}</span>
-      </button>
-
-      {open
-        ? createPortal(
-            <div
-              className="fixed inset-0 z-50 lg:hidden"
-              role="dialog"
-              aria-modal="true"
-              aria-label={item.label}
-            >
-              <button
-                type="button"
-                aria-label="ปิด"
-                onClick={() => setOpen(false)}
-                className="absolute inset-0 animate-fade-in bg-ink/45"
-              />
-              <div
-                className={`tone-${tone} absolute inset-x-0 bottom-0 flex animate-sheet-up flex-col gap-3 rounded-t-[28px] bg-base-100 px-4 pt-3 pb-[max(20px,env(safe-area-inset-bottom))] text-ink shadow-2xl`}
-              >
-                <span aria-hidden className="mx-auto h-1.5 w-10 rounded-full bg-line" />
-                <div className="flex items-center gap-3">
-                  <span className="tone-tile grid size-11 place-items-center rounded-[14px]">
-                    <item.icon size={20} strokeWidth={1.8} aria-hidden />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-16 font-semibold">{item.label}</p>
-                    <p className="truncate text-12 text-mut">{item.desc}</p>
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="ปิด"
-                    onClick={() => setOpen(false)}
-                    className="grid size-10 place-items-center rounded-full text-mut hover:bg-base-200"
-                  >
-                    <X size={18} strokeWidth={1.8} aria-hidden />
-                  </button>
-                </div>
-                <ul className="flex flex-col gap-1.5">
-                  {children.map((child) => {
-                    return (
-                      <li key={child.id}>
-                        <Link
-                          href={child.href}
-                          onClick={() => setOpen(false)}
-                          className="home-row group flex items-center gap-3 rounded-[18px] border border-line p-3"
-                        >
-                          <span className="tone-soft grid size-10 shrink-0 place-items-center rounded-[12px]">
-                            <child.icon size={18} strokeWidth={1.8} aria-hidden />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-14 font-semibold">{child.label}</span>
-                            <span className="block truncate text-12 text-mut">{child.desc}</span>
-                          </span>
-                          <ArrowRight
-                            size={17}
-                            strokeWidth={1.8}
-                            aria-hidden
-                            className="shrink-0 text-mut/60"
-                          />
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
   );
 }
 
@@ -457,7 +372,7 @@ function SubGroupApp({
 
 function HomeHeader({ user }: { user: ShellUser }) {
   return (
-    <header className="relative z-40 flex w-full animate-fade-in items-center justify-between gap-3 px-4 pt-[clamp(8px,1.6vh,24px)] sm:px-8 lg:mx-auto lg:w-[80%] lg:px-0">
+    <header className="relative z-40 mx-auto flex w-full max-w-[704px] animate-fade-in items-center justify-between gap-3 px-4 pt-[clamp(8px,1.6vh,24px)] sm:px-8 lg:w-[80%] lg:max-w-none lg:px-0">
       <Link href="/home" className="my-3 flex items-center gap-3">
         <span className="grid h-12 w-14 place-items-center rounded-2xl bg-white/90 shadow-lg">
           <Image
