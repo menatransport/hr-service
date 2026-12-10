@@ -35,6 +35,28 @@
   /* แถบตัวกรอง — พื้นกรมท่าเข้ม ตัดกับการ์ดขาว ให้เห็นทันทีว่ากำลังกรองอะไร */
   --dash-filter-bg: #1e2a44;
 
+  /* รายงาน TurnOver แบบชีต SUMMARY (`turnover-report-section.tsx`) — สีตามไฟล์ Excel ของ HR */
+  --xl-turnover: #20124d;
+  --xl-newjoin: #4c1130;
+  --xl-existing: #0c343d;
+  --xl-blue: #2f5496;
+  --xl-section: #ffff00;
+  --xl-kpi: #fff2cc;
+  --xl-kpi-ink: #20124d;
+  --xl-total: #c9daf8;
+  --xl-hit: #fce5cd;
+
+  /* Manpower หน้าเดียว (`manpower-daily-section.tsx`) — โทนเขียวป่า แยกจาก TurnOver (ม่วง) · กำลังคน / ยังขาด / ความเคลื่อนไหว */
+  --mp-head: #0b4f3c;
+  --mp-force: #0e5a45;
+  --mp-gap: #8a3b12;
+  --mp-move: #1e3a6e;
+  --mp-kpi: #e9f6ef;
+  --mp-kpi-ink: #0b4f3c;
+  --mp-total: #d8efe3;
+  --mp-c1: #0f7b5a;
+  --mp-c2: #7fcfaa;
+
   --s1: #2a78d6;
   --s2: #eb6834;
   --s3: #1baf7a;
@@ -68,6 +90,26 @@
   --dash-neg: #e66767;
   --dash-mid: #2b3036;
   --dash-filter-bg: #24324f;
+
+  --xl-turnover: #3b2a7a;
+  --xl-newjoin: #6e2449;
+  --xl-existing: #145361;
+  --xl-blue: #33569a;
+  --xl-section: #e6d800;
+  --xl-kpi: #2e2a1c;
+  --xl-kpi-ink: #f6e7b4;
+  --xl-total: #1f2b40;
+  --xl-hit: #3a2a1c;
+
+  --mp-head: #145e48;
+  --mp-force: #17664f;
+  --mp-gap: #8c4620;
+  --mp-move: #2b4d88;
+  --mp-kpi: #17291f;
+  --mp-kpi-ink: #bfead5;
+  --mp-total: #1b3028;
+  --mp-c1: #3cc492;
+  --mp-c2: #1f7a5c;
 
   --s1: #3987e5;
   --s2: #d95926;

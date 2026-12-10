@@ -1,9 +1,10 @@
 "use client";
 
-import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, MessageSquareText, RotateCcw, Settings2, SlidersHorizontal, UserRound } from "lucide-react";
+import { Fragment, createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { BarChart3, ChevronRight, ChevronsDownUp, ChevronsUpDown, Maximize2, MessageSquareText, RotateCcw, Settings2, Table2, UserRound } from "lucide-react";
 
-import { DashCard, DashMultiFilter } from "@/components/dashboard/card";
+import { DashMultiFilter } from "@/components/dashboard/card";
+import { ModalShell } from "@/components/ui/modal-shell";
 import { XlsxExportButton } from "@/components/ui/xlsx-export-button";
 import type { XlsxColumn } from "@/lib/xlsx-table";
 import {
@@ -17,26 +18,77 @@ import {
   signed,
   sumCounts,
   thDate,
+  trendSeries,
   type MpBoard,
   type MpCounts,
+  type MpDayPoint,
+  type MpPeriod,
   type MpRow,
   type MpScope,
   type MpTarget,
 } from "@/app/recruitment/_lib/dashboard/manpower-daily-shared";
 
+import {
+  BigCtx,
+  FillByGroupChart,
+  GapParetoChart,
+  MovementChart,
+  PipelineChart,
+  SiteCompare,
+  TrendChart,
+  cumulative,
+  customerGaps,
+  groupStats,
+  pipelineStages,
+  siteStats,
+  type TrendMetric,
+  weekAgo,
+} from "./manpower-charts";
 import { ManpowerLineDialog } from "./manpower-line-dialog";
 import { ManpowerTargetsDialog } from "./manpower-targets-dialog";
+import { Seg } from "./turnover-report-section";
 
 /**
  * หมวด Manpower รายวัน — แทนชีต “📊 Manpower” (นิยามตัวเลข: `manpower-daily-shared.ts`)
  *
- * โครง: แถบตัวกรอง (สาขา · กลุ่มงาน · ลูกค้า · สถานะคน) → ปุ่ม (ตั้งเป้า · ข้อความ LINE · Excel) → ตัวเลขหลัก
- * → ตาราง กลุ่มงาน → ลูกค้า → แพล้นท์ · ตัวกรองเลือกได้หลายค่า · ข้อความ LINE / ตั้งเป้า ใช้แค่สาขา (เลือกสาขาเดียว = สาขานั้น)
- * · สัดส่วนต่อเป้า / ตาม RC Owner / แนวโน้ม เอาออก 18 พ.ย. 2569 รอออกแบบใหม่ให้กระชับ (โค้ดเดิมอยู่ใน f152c81)
- * · การ์ดตัวเลข 4 ใบ เรียงตามกลุ่มคอลัมน์ของตาราง (เป้าหมาย → มีคนแล้ว → ยังขาด → ความเคลื่อนไหว)
+ * **แดชบอร์ดหน้าเดียว (Bew 10 ธ.ค. 2569)** — โครงเดียวกับ TurnOver แต่โทนเขียวป่า (`--mp-*` ใน `dashboard.css`)
+ * · หัวรายงาน (ตัวกรอง สาขา · กลุ่มงาน · ลูกค้า · สถานะคน + ตั้งเป้า · LINE · Excel · กราฟ|ตาราง ทั้งหน้า)
+ * · แถบ KPI แถวเดียว 3 กลุ่ม: กำลังคน · ยังขาด/ท่อ · ความเคลื่อนไหว
+ * · ช่องใน grid 4 คอลัมน์ — แต่ละช่องตอบหนึ่งคำถาม (กราฟ: `manpower-charts.tsx`) สลับ กราฟ | ตาราง ได้ทีละช่อง
+ *   1.1 กลุ่มไหนขาด · 1.2 แนวโน้ม · 1.3 สาขา · 2.1 ลูกค้าไหนขาด (Pareto, กดแท่ง = กรอง) · 2.2 ท่อสรรหา · 3.1 เข้า–ออกเดือนนี้
+ *   4.1 ตาราง กลุ่มงาน → ลูกค้า → แพล้นท์ เต็มแถว (เลื่อนในช่อง)
+ * · โฟกัส (ปุ่มขยาย / กดชื่อช่อง) → `ModalShell` กราฟสูง (`BigCtx`) สลับ กราฟ | ตาราง ในกล่องได้
+ * · ข้อความ LINE / ตั้งเป้า ใช้แค่สาขา (เลือกสาขาเดียว = สาขานั้น) · แนวโน้มตามตัวกรอง สาขา/กลุ่มงาน/ลูกค้า (สถานะคนไม่มีผล)
  */
 
 type Row = MpCounts & { recruit: number };
+type View = "chart" | "table";
+type Tone = "force" | "gap" | "move" | "head";
+const TONE: Record<Tone, string> = {
+  force: "var(--mp-force)",
+  gap: "var(--mp-gap)",
+  move: "var(--mp-move)",
+  head: "var(--mp-head)",
+};
+
+/** มุมมองทั้งหน้า · `stamp` เปลี่ยนทุกครั้งที่กดทั้งหน้า — ช่องที่สลับเองไว้กลับมาตามทั้งหน้า */
+const ViewCtx = createContext<{ view: View; stamp: number }>({ view: "chart", stamp: 0 });
+/** true = อยู่ในกล่องโฟกัส (ตารางไม่จำกัดความสูง) */
+const InModalCtx = createContext(false);
+
+const VIEW_OPTS = [
+  { value: "chart", label: "กราฟ", icon: BarChart3 },
+  { value: "table", label: "ตาราง", icon: Table2 },
+] as const;
+const PERIOD_OPTS = [
+  { value: "day", label: "วัน" },
+  { value: "week", label: "สัปดาห์" },
+  { value: "month", label: "เดือน" },
+] as const;
+const METRIC_OPTS = [
+  { value: "people", label: "คน" },
+  { value: "pct", label: "%" },
+] as const;
 
 /** สถานะคน — กรองเหลือแพล้นท์ที่มีคนในสถานะที่เลือกอย่างน้อยหนึ่งสถานะ (> 0) */
 type StatusKey = "active" | "ojt" | "vacant" | "open" | "waiting";
@@ -48,12 +100,38 @@ const STATUS_OPTIONS: { value: StatusKey; label: string }[] = [
   { value: "waiting", label: "รอฝึกงาน (Waiting)" },
 ];
 
+/**
+ * ยอดรายวันตามตัวกรอง — snapshot ของระบบชนะประวัติชีตในวันเดียวกัน
+ * · ประวัติชีตเป็นระดับบริษัท → ใช้เฉพาะตอนไม่กรอง สาขา/กลุ่มงาน/ลูกค้า
+ */
+function trendPoints(board: MpBoard, sites: readonly string[], groups: readonly string[], customers: readonly string[]): MpDayPoint[] {
+  const pick = (sel: readonly string[], v: string) => sel.length === 0 || sel.includes(v);
+  const filtered = sites.length > 0 || groups.length > 0 || customers.length > 0;
+  const byDate = new Map<string, MpDayPoint>();
+  if (!filtered) for (const h of board.history) byDate.set(h.date, h);
+  for (const s of board.snapshots) {
+    const rows = s.rows.filter((r) => pick(sites, r.site) && pick(groups, r.group) && pick(customers, r.customer));
+    if (!rows.length) continue;
+    byDate.set(s.date, {
+      date: s.date,
+      active: rows.reduce((n, r) => n + r.active, 0),
+      ojt: rows.reduce((n, r) => n + r.ojt, 0),
+      vacant: rows.reduce((n, r) => n + r.vacant, 0),
+      source: "snapshot",
+    });
+  }
+  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
 export function ManpowerDailySection({ board: initial, canEditTargets }: { board: MpBoard; canEditTargets: boolean }) {
   const [board, setBoard] = useState(initial);
+  const [view, setView] = useState<{ view: View; stamp: number }>({ view: "chart", stamp: 0 });
   const [sites, setSites] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [customers, setCustomers] = useState<string[]>([]);
   const [statuses, setStatuses] = useState<string[]>([]);
+  const [period, setPeriod] = useState<MpPeriod>("day");
+  const [metric, setMetric] = useState<TrendMetric>("people");
   /* ข้อความ LINE / ตั้งเป้า ทำงานทีละสาขา: เลือกสาขาเดียว = สาขานั้น · อื่น ๆ = ทั้งหมด */
   const scope: MpScope = sites.length === 1 ? (sites[0] as MpScope) : "all";
   const [dialog, setDialog] = useState<"line" | "targets" | null>(null);
@@ -95,6 +173,21 @@ export function ManpowerDailySection({ board: initial, canEditTargets }: { board
     : scope === "all"
       ? board.interviewUnassigned.latkrabang + board.interviewUnassigned["saraburi-bangpakong"]
       : board.interviewUnassigned[scope];
+  const interview = t.interview + unassigned;
+
+  const gs = useMemo(() => groupStats(rows), [rows]);
+  const ss = useMemo(() => siteStats(rows), [rows]);
+  const gaps = useMemo(() => customerGaps(rows), [rows]);
+  const trendFiltered = sites.length > 0 || f.groups.length > 0 || f.customers.length > 0;
+  const days = useMemo(() => trendPoints(board, sites, f.groups, f.customers), [board, sites, f.groups, f.customers]);
+  const series = useMemo(() => trendSeries(days, period), [days, period]);
+  /* % เต็มเป้า เทียบจุดล่าสุดที่ห่าง ≥ 7 วัน (รายวันเสมอ ไม่ขึ้นกับงวดที่เลือก) */
+  const week = useMemo(() => {
+    const d = trendSeries(days, "day");
+    const last = d[d.length - 1];
+    const base = last ? weekAgo(d, last.key) : undefined;
+    return last && base && last.fullPct != null && base.fullPct != null ? { diff: last.fullPct - base.fullPct, since: base.label } : null;
+  }, [days]);
 
   const labelOf = (opts: { value: string; label: string }[], vs: readonly string[]) => vs.map((v) => opts.find((o) => o.value === v)?.label ?? v).join(", ");
   const activeFilters = [
@@ -109,198 +202,396 @@ export function ManpowerDailySection({ board: initial, canEditTargets }: { board
     setCustomers([]);
     setStatuses([]);
   };
+  const pickCustomer = (c: string) => setCustomers((xs) => (xs.includes(c) ? xs.filter((x) => x !== c) : [c]));
   const plantCount = fleets.reduce((n, x) => n + x.customers.reduce((m, c) => m + c.plants.length, 0), 0);
   const customerCount = fleets.reduce((n, x) => n + x.customers.length, 0);
+  const net = t.newhire - t.resign;
 
   const readAt = new Date(board.readAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
+  const pctOf = (a: number, b: number) => pctText(a, b);
+  const fillPct = recruit ? (actualOf(t) / recruit) * 100 : null;
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* ---------- แถบตัวกรอง */}
-      <section aria-label="ตัวกรอง" className="flex flex-wrap items-center gap-2 rounded-2xl bg-(--dash-filter-bg) px-4 py-3 shadow-(--dash-shadow)">
-        <span className="mr-1 inline-flex items-center gap-1.5 text-13 font-semibold text-white">
-          <SlidersHorizontal size={16} aria-hidden />
-          ตัวกรอง
-        </span>
-        <DashMultiFilter label="สาขา" allLabel="ทุกสาขา" values={sites} options={f.siteOptions} onChange={setSites} />
-        <DashMultiFilter label="กลุ่มงาน" allLabel="ทุกกลุ่มงาน" values={f.groups} options={f.groupOptions} onChange={setGroups} />
-        <DashMultiFilter label="ลูกค้า" allLabel="ทุกลูกค้า" values={f.customers} options={f.customerOptions} onChange={setCustomers} />
-        <DashMultiFilter label="สถานะคน" allLabel="ทุกสถานะ" values={statuses} options={f.statusOptions} onChange={setStatuses} />
-        {activeFilters.length ? (
-          <button
-            type="button"
-            onClick={clearAll}
-            className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-full px-3 text-13 font-medium text-white/85 hover:bg-white/10 hover:text-white"
-          >
-            <RotateCcw size={14} aria-hidden />
-            ล้างตัวกรอง ({activeFilters.length})
-          </button>
-        ) : null}
-        <span className="ml-auto text-12 text-white/70 tabular-nums">
-          แสดง <b className="font-semibold text-white">{fmtNum(customerCount)}</b> ลูกค้า · <b className="font-semibold text-white">{fmtNum(plantCount)}</b> แพล้นท์
-        </span>
-      </section>
+    <ViewCtx.Provider value={view}>
+      <div className="flex flex-col gap-3 text-12-5">
+        {/* ---------- หัวรายงาน + KPI แถวเดียว */}
+        <section aria-label="ภาพรวมกำลังคน" className="overflow-hidden rounded-xl border border-(--dash-ring) bg-(--dash-surface) shadow-(--dash-shadow)">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5 text-white" style={{ background: TONE.head }}>
+            <h2 className="text-14 font-bold tracking-wide" title="ทะเบียน พจส. + คำขอสรรหา (สด)">
+              MANPOWER REPORT
+            </h2>
+            <span className="text-11-5 text-white/70 tabular-nums">
+              ณ {thDate(board.today)} {readAt} น. · {fmtNum(customerCount)} ลูกค้า · {fmtNum(plantCount)} แพล้นท์
+            </span>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <DashMultiFilter label="สาขา" allLabel="ทุกสาขา" values={sites} options={f.siteOptions} onChange={setSites} />
+              <DashMultiFilter label="กลุ่มงาน" allLabel="ทุกกลุ่มงาน" values={f.groups} options={f.groupOptions} onChange={setGroups} />
+              <DashMultiFilter label="ลูกค้า" allLabel="ทุกลูกค้า" values={f.customers} options={f.customerOptions} onChange={setCustomers} />
+              <DashMultiFilter label="สถานะคน" allLabel="ทุกสถานะ" values={statuses} options={f.statusOptions} onChange={setStatuses} />
+              {activeFilters.length ? (
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-full px-3 text-12-5 font-medium text-white/85 hover:bg-white/10 hover:text-white"
+                >
+                  <RotateCcw size={14} aria-hidden />
+                  ล้าง ({activeFilters.length})
+                </button>
+              ) : null}
+            </span>
+            <span className="ml-auto flex flex-wrap items-center gap-1.5">
+              {canEditTargets ? (
+                <button type="button" onClick={() => setDialog("targets")} className={HEAD_BTN}>
+                  <Settings2 size={14} aria-hidden />
+                  ตั้งค่าเป้า
+                </button>
+              ) : null}
+              <button type="button" onClick={() => setDialog("line")} className={HEAD_BTN}>
+                <MessageSquareText size={14} aria-hidden />
+                LINE
+              </button>
+              <ExportButton fleets={fleets} filter={activeFilters.join(" · ")} today={board.today} />
+              <span className="ml-1 text-11-5 text-white/70">ทั้งหน้า</span>
+              <Seg label="มุมมองทั้งหน้า" value={view.view} options={VIEW_OPTS} onChange={(v) => setView((x) => ({ view: v, stamp: x.stamp + 1 }))} onDark />
+            </span>
+          </div>
+          <div className="grid gap-px bg-(--dash-grid) xl:grid-cols-3">
+            <KpiGroup
+              tone="force"
+              items={[
+                { label: "เป้าคน", value: fmtNum(recruit) },
+                { label: "มีคนแล้ว", value: fmtNum(actualOf(t)) },
+                {
+                  label: "% เต็มเป้า",
+                  value: fillPct == null ? "–" : `${fillPct.toFixed(1)}%`,
+                  accent: true,
+                  sub: week == null ? undefined : { text: `${week.diff >= 0 ? "▲" : "▼"} ${Math.abs(week.diff).toFixed(1)} จุด จาก ${week.since}`, bad: week.diff < 0 },
+                },
+                { label: "ปฏิบัติงาน", value: fmtNum(t.active) },
+                { label: "ฝึกงาน (OJT)", value: fmtNum(t.ojt) },
+              ]}
+            />
+            <KpiGroup
+              tone="gap"
+              items={[
+                { label: "อัตราว่าง", value: fmtNum(t.vacant), warn: t.vacant > 0 },
+                { label: "รอสรรหา", value: fmtNum(t.open) },
+                { label: "รอฝึกงาน", value: fmtNum(t.waiting) },
+                { label: "เป้ารถ", value: truck ? fmtNum(truck) : "–" },
+                { label: "ปฏิบัติงาน / รถ", value: truck ? pctOf(t.active, truck) : "–" },
+              ]}
+            />
+            <KpiGroup
+              tone="move"
+              items={[
+                { label: "สัมภาษณ์วันนี้", value: fmtNum(interview) },
+                { label: "เริ่มฝึกวันนี้", value: fmtNum(t.training) },
+                { label: "เข้าใหม่ (เดือน)", value: fmtNum(t.newhire) },
+                { label: "ลาออก (เดือน)", value: fmtNum(t.resign) },
+                { label: "สุทธิ (เดือน)", value: signed(net), warn: net < 0 },
+              ]}
+            />
+          </div>
+        </section>
 
-      <div className="-mt-1 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-12 text-(--dash-mut)">
-          ข้อมูล ณ {thDate(board.today)} {readAt} น. · ทะเบียน พจส. + คำขอสรรหา (สด)
-          {statuses.length ? " · สถานะคน = แสดงเฉพาะแพล้นท์ที่มีคนในสถานะที่เลือก" : ""}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {canEditTargets ? (
-            <button type="button" onClick={() => setDialog("targets")} className={TOOL_BTN}>
-              <Settings2 size={15} aria-hidden />
-              ตั้งค่าเป้า
-            </button>
-          ) : null}
-          <button type="button" onClick={() => setDialog("line")} className={TOOL_BTN}>
-            <MessageSquareText size={15} aria-hidden />
-            ข้อความส่ง LINE
-          </button>
-          <ExportButton fleets={fleets} filter={activeFilters.join(" · ")} today={board.today} />
+        {/* ---------- ช่อง: แถว 1 กำลังคน · แถว 2 ยังขาด/ท่อ + ความเคลื่อนไหว · แถว 3 ตารางแพล้นท์ */}
+        <div className="grid grid-flow-row-dense gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <Tile
+            no="1.1"
+            title="เต็มเป้า · กลุ่มงาน"
+            tone="force"
+            chart={<FillByGroupChart groups={gs} />}
+            table={
+              <SimpleTable
+                head={["กลุ่มงาน", "เป้าคน", "ปฏิบัติงาน", "OJT", "ยังขาด", "% เต็มเป้า"]}
+                rows={gs.map((g) => [g.name, fmtNum(recruitOf(g.t)), fmtNum(g.t.active), fmtNum(g.t.ojt), fmtNum(g.t.vacant), pctOf(actualOf(g.t), recruitOf(g.t))])}
+                total={["รวม", fmtNum(recruit), fmtNum(t.active), fmtNum(t.ojt), fmtNum(t.vacant), pctOf(actualOf(t), recruit)]}
+              />
+            }
+          />
+          <Tile
+            no="1.2"
+            title="แนวโน้มกำลังคน เทียบเป้า"
+            tone="force"
+            wide
+            extra={
+              <>
+                <Seg label="หน่วย" value={metric} options={METRIC_OPTS} onChange={setMetric} onDark />
+                <Seg label="งวด" value={period} options={PERIOD_OPTS} onChange={setPeriod} onDark />
+              </>
+            }
+            note={period === "day" ? "รายวัน = ยอดของวัน" : "สัปดาห์/เดือน = ค่าเฉลี่ยต่อวันที่มีข้อมูล"}
+            chart={<TrendChart series={series} metric={metric} period={period} filtered={trendFiltered} />}
+            table={
+              <SimpleTable
+                head={[period === "day" ? "วันที่" : period === "week" ? "สัปดาห์" : "เดือน", "ปฏิบัติงาน", "OJT", "ยังขาด", "เป้าคน", "% เต็มเป้า"]}
+                rows={[...series].reverse().map((s) => [s.long, fmtNum(s.active), fmtNum(s.ojt), fmtNum(s.vacant), fmtNum(s.recruit), s.fullPct == null ? "–" : `${s.fullPct.toFixed(1)}%`])}
+              />
+            }
+          />
+          <Tile
+            no="1.3"
+            title="เทียบสาขา"
+            tone="force"
+            chart={<SiteCompare sites={ss} />}
+            table={
+              <SimpleTable
+                head={["สาขา", "เป้าคน", "มีคน", "ยังขาด", "% เต็มเป้า", "เข้า", "ออก", "สุทธิ"]}
+                rows={ss.map((s) => [
+                  s.label,
+                  fmtNum(recruitOf(s.t)),
+                  fmtNum(actualOf(s.t)),
+                  fmtNum(s.t.vacant),
+                  pctOf(actualOf(s.t), recruitOf(s.t)),
+                  fmtNum(s.t.newhire),
+                  fmtNum(s.t.resign),
+                  signed(s.t.newhire - s.t.resign),
+                ])}
+              />
+            }
+          />
+
+          <Tile
+            no="2.1"
+            title="ลูกค้าที่ขาดคน (Pareto)"
+            tone="gap"
+            wide
+            note="เรียงตามอัตราว่าง (รอสรรหา + รอฝึกงาน) มาก → น้อย · กราฟแสดง 10 ลูกค้าแรก (ขยาย = 20) · ตารางแสดงทั้งหมด"
+            chart={<GapParetoChart gaps={gaps} onPick={pickCustomer} />}
+            table={(() => {
+              const cum = cumulative(gaps.map((g) => g.t.vacant));
+              const total = cum[cum.length - 1] ?? 0;
+              return (
+                <SimpleTable
+                  head={["ลูกค้า", "ยังขาด", "รอสรรหา", "รอฝึกงาน", "% สะสม", "% เต็มเป้า"]}
+                  rows={gaps.map((g, i) => [g.name, fmtNum(g.t.vacant), fmtNum(g.t.open), fmtNum(g.t.waiting), pctOf(cum[i], total), pctOf(actualOf(g.t), recruitOf(g.t))])}
+                />
+              );
+            })()}
+          />
+          <Tile
+            no="2.2"
+            title="ท่อสรรหา"
+            tone="gap"
+            note="รอสรรหา + รอฝึกงาน = อัตราว่าง · กำลังฝึกงาน + รอรับรถ = OJT · หลุดช่วงฝึก = เริ่มฝึกแล้วออกก่อนรับรถ ในเดือนนี้"
+            chart={<PipelineChart t={t} interview={interview} />}
+            table={
+              <SimpleTable
+                head={["ขั้น", "คน", "% ของท่อ"]}
+                rows={(() => {
+                  const st = pipelineStages(t);
+                  const sum = st.reduce((n, s) => n + s.value, 0);
+                  return [
+                    ...st.map((s) => [`${s.label} (${s.en})`, fmtNum(s.value), pctOf(s.value, sum)]),
+                    ["สัมภาษณ์วันนี้", fmtNum(interview), ""],
+                    ["เริ่มฝึกวันนี้", fmtNum(t.training), ""],
+                    ["หลุดช่วงฝึก (เดือนนี้)", fmtNum(t.resignTraining), ""],
+                  ];
+                })()}
+              />
+            }
+          />
+          <Tile
+            no="3.1"
+            title="เข้า–ออก เดือนนี้ · กลุ่มงาน"
+            tone="move"
+            note="ไม่นับรถร่วม (MTM) · หลุดช่วงฝึก ไม่อยู่ในลาออก (ยังไม่เข้าทะเบียน)"
+            chart={<MovementChart groups={gs} />}
+            table={
+              <SimpleTable
+                head={["กลุ่มงาน", "เข้าใหม่", "ลาออก", "สุทธิ", "หลุดช่วงฝึก"]}
+                rows={gs.map((g) => [g.name, fmtNum(g.t.newhire), fmtNum(g.t.resign), signed(g.t.newhire - g.t.resign), fmtNum(g.t.resignTraining)])}
+                total={["รวม", fmtNum(t.newhire), fmtNum(t.resign), signed(net), fmtNum(t.resignTraining)]}
+              />
+            }
+          />
+
+          <Tile
+            no="4.1"
+            title="Manpower รายกลุ่มงาน · ลูกค้า · แพล้นท์"
+            tone="head"
+            full
+            note="กดแถวเพื่อเปิด/ปิด · เต็มเป้า = (ปฏิบัติงาน + ฝึกงาน) ÷ เป้าคน · อัตราว่าง = รอสรรหา + รอฝึกงาน · เป้ารถ = ตั้งเอง (ข้อมูลประกอบ)"
+            table={<PlantTable fleets={fleets} total={t} truck={truck} totalLabel={activeFilters.length ? "รวมตามตัวกรอง" : "รวมทั้งหมด"} />}
+          />
         </div>
+
+        {dialog === "line" ? <ManpowerLineDialog board={board} scope={scope} onClose={() => setDialog(null)} /> : null}
+        {dialog === "targets" ? (
+          <ManpowerTargetsDialog
+            rows={board.rows}
+            targets={board.targets}
+            rcOwners={board.rcOwners}
+            initialSite={scope === "all" ? "latkrabang" : scope}
+            onClose={() => setDialog(null)}
+            onSaved={(targets: MpTarget[]) => setBoard((b) => ({ ...b, targets }))}
+          />
+        ) : null}
       </div>
+    </ViewCtx.Provider>
+  );
+}
 
-      {/* ---------- ตัวเลขหลัก */}
-      {/* ลำดับเดียวกับกลุ่มคอลัมน์ของตาราง: เป้าหมาย → มีคนแล้ว → ยังขาด → ความเคลื่อนไหว */}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <KpiCard th="เป้าหมาย" en="Target">
-          <Big value={recruit} unit="คน" caption="เป้าคน (Target Recruit)" />
-          <Split
-            items={[
-              { th: "เป้ารถ", en: "Target Truck", value: truck ? `${fmtNum(truck)} คัน` : "ยังไม่ตั้ง", mute: !truck },
-              { th: "ปฏิบัติงานต่อรถ", en: "Active / Truck", value: truck ? pctText(t.active, truck) : "–", mute: !truck },
-            ]}
-          />
-        </KpiCard>
+const HEAD_BTN =
+  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-white/10 px-2.5 text-12-5 font-medium text-white ring-1 ring-white/20 ring-inset transition-colors hover:bg-white/20";
 
-        <KpiCard th="มีคนแล้ว" en="Actual" hero>
-          <Big value={actualOf(t)} unit="คน" caption="รวม (Total)" badge={recruit ? <FillBadge actual={actualOf(t)} target={recruit} suffix=" ของเป้า" /> : null} />
-          <Split
-            items={[
-              { th: "ปฏิบัติงาน", en: "Active", value: fmtNum(t.active) },
-              { th: "ฝึกงาน", en: "OJT", value: fmtNum(t.ojt) },
-            ]}
-          />
-        </KpiCard>
+/* ------------------------------------------------------------------ KPI */
 
-        <KpiCard th="ยังขาด" en="Vacant">
-          <Big value={t.vacant} unit="คน" caption="อัตราว่าง (Vacant HC)" tone={t.vacant ? "text-(--dash-warn)" : undefined} />
-          <Split
-            items={[
-              { th: "รอสรรหา", en: "Open", value: fmtNum(t.open) },
-              { th: "รอฝึกงาน", en: "Waiting", value: fmtNum(t.waiting) },
-            ]}
-          />
-        </KpiCard>
+type Kpi = { label: string; value: string; accent?: boolean; warn?: boolean; sub?: { text: string; bad?: boolean } };
 
-        <KpiCard th="ความเคลื่อนไหว" en="Movement">
-          <MoveRow
-            label="วันนี้"
-            items={[
-              { th: "สัมภาษณ์", en: "Interview", value: fmtNum(t.interview + unassigned), hint: unassigned ? `ยังไม่ผูกอัตรา ${fmtNum(unassigned)} คน` : undefined },
-              { th: "เริ่มฝึก", en: "Training", value: fmtNum(t.training) },
-            ]}
-          />
-          <MoveRow
-            label="เดือนนี้"
-            items={[
-              { th: "เข้าใหม่", en: "Newhire", value: fmtNum(t.newhire) },
-              { th: "ลาออก", en: "Resign", value: fmtNum(t.resign) },
-              { th: "สุทธิ", en: "Net", value: signed(t.newhire - t.resign), tone: t.newhire - t.resign < 0 ? "text-(--dash-bad)" : t.newhire - t.resign > 0 ? "text-(--dash-good)" : undefined },
-            ]}
-          />
-        </KpiCard>
-      </div>
-
-      {/* ---------- ตาราง */}
-      <PlantTable fleets={fleets} total={t} truck={truck} totalLabel={activeFilters.length ? "รวมตามตัวกรอง" : "รวมทั้งหมด"} />
-
-      {dialog === "line" ? <ManpowerLineDialog board={board} scope={scope} onClose={() => setDialog(null)} /> : null}
-      {dialog === "targets" ? (
-        <ManpowerTargetsDialog
-          rows={board.rows}
-          targets={board.targets}
-          rcOwners={board.rcOwners}
-          initialSite={scope === "all" ? "latkrabang" : scope}
-          onClose={() => setDialog(null)}
-          onSaved={(targets: MpTarget[]) => setBoard((b) => ({ ...b, targets }))}
-        />
-      ) : null}
+/** กลุ่ม KPI แบบหัวรายงาน TurnOver — ป้ายบนพื้นสีกลุ่ม · ตัวเลขบนพื้นเขียวอ่อน */
+function KpiGroup({ tone, items }: { tone: Tone; items: Kpi[] }) {
+  return (
+    <div className="grid grid-cols-3 gap-px bg-(--dash-grid) sm:grid-cols-5">
+      {items.map((x) => (
+        <div key={x.label} className="flex flex-col">
+          <p
+            className={`flex min-h-8 flex-1 items-center justify-center px-1.5 py-1 text-center text-11-5 leading-tight font-bold ${x.accent ? "text-[#a7f3d0]" : "text-white"}`}
+            style={{ background: TONE[tone] }}
+          >
+            {x.label}
+          </p>
+          <div className="flex flex-col items-center justify-center bg-(--mp-kpi) px-2 py-1.5">
+            <p className={`text-20 leading-none font-bold tabular-nums ${x.warn ? "text-(--s2)" : "text-(--mp-kpi-ink)"}`}>{x.value}</p>
+            {x.sub ? <p className={`mt-0.5 text-10-5 font-semibold tabular-nums ${x.sub.bad ? "text-(--dash-bad)" : "text-(--mp-c1)"}`}>{x.sub.text}</p> : null}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
 
-const TOOL_BTN =
-  "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-(--dash-ring) bg-(--dash-surface) px-3 text-13 font-medium text-(--dash-ink) shadow-(--dash-shadow) transition-colors hover:bg-(--dash-hover)";
+/* ------------------------------------------------------------------ ช่อง */
 
-/* ------------------------------------------------------------------ การ์ดตัวเลขหลัก */
-
-/** การ์ดหนึ่งกลุ่ม: หัว ไทย (English) → ตัวเลขหลัก → ตัวเลขย่อยชิดล่าง · `hero` = พื้นสีหลักจาง (ตัวเลขที่ดูก่อน) */
-function KpiCard({ th, en, hero = false, children }: { th: string; en: string; hero?: boolean; children: ReactNode }) {
+/**
+ * ช่องหนึ่งใน grid — หัวสีตามกลุ่ม · สลับ กราฟ | ตาราง (มี `chart` = มีปุ่ม) · ปุ่มขยาย = กล่องโฟกัส
+ * · `wide` = กว้างสองคอลัมน์ · `full` = เต็มแถว · ตารางในช่องเลื่อนในตัว (กล่องโฟกัสไม่จำกัด)
+ */
+function Tile({
+  no,
+  title,
+  tone,
+  chart,
+  table,
+  note,
+  extra,
+  wide,
+  full,
+}: {
+  no: string;
+  title: string;
+  tone: Tone;
+  chart?: ReactNode;
+  table: ReactNode;
+  note?: string;
+  extra?: ReactNode;
+  wide?: boolean;
+  full?: boolean;
+}) {
+  const page = useContext(ViewCtx);
+  const [own, setOwn] = useState<{ view: View; stamp: number } | null>(null);
+  const [focus, setFocus] = useState<View | null>(null);
+  const view: View = chart ? (own && own.stamp === page.stamp ? own.view : page.view) : "table";
+  const span = full ? "md:col-span-2 xl:col-span-4" : wide ? "md:col-span-2" : "";
   return (
     <section
-      aria-label={th}
-      className={`flex min-w-0 flex-col gap-4 rounded-2xl border p-5 shadow-(--dash-shadow) ${
-        hero ? `border-[color-mix(in_oklab,var(--dash-accent),transparent_70%)] ${FLEET_BG}` : "border-(--dash-ring) bg-(--dash-surface)"
-      }`}
+      aria-label={`${no} ${title}`}
+      className={`${span} flex min-w-0 flex-col overflow-hidden rounded-xl border border-(--dash-ring) bg-(--dash-surface) shadow-(--dash-shadow)`}
     >
-      <h3 className={`text-13 font-semibold ${hero ? "text-(--dash-accent)" : "text-(--dash-ink-2)"}`}>
-        {th} <span className="font-normal text-(--dash-mut)">({en})</span>
-      </h3>
-      {children}
+      <div className="flex items-center gap-2 px-2.5 py-1.5 text-white" style={{ background: TONE[tone] }}>
+        <h4 className="min-w-0 flex-1 truncate text-12-5 font-bold">
+          <button
+            type="button"
+            onClick={() => setFocus(view)}
+            title={`${no} | ${title} — กดเพื่อดูแบบขยาย`}
+            className="max-w-full cursor-pointer truncate text-left hover:underline hover:underline-offset-2"
+          >
+            <span className="tabular-nums opacity-80">{no}</span> {title}
+          </button>
+        </h4>
+        {view === "chart" ? extra : null}
+        {chart ? <Seg label="มุมมอง" value={view} options={VIEW_OPTS} onChange={(v) => setOwn({ view: v, stamp: page.stamp })} onDark iconOnly /> : null}
+        <button
+          type="button"
+          onClick={() => setFocus(view)}
+          aria-label={`ขยาย ${no} ${title}`}
+          title="ขยายดู"
+          className="grid size-7 flex-none cursor-pointer place-items-center rounded-md text-white/80 ring-1 ring-white/20 ring-inset transition-colors hover:bg-white/15 hover:text-white"
+        >
+          <Maximize2 size={14} strokeWidth={2} aria-hidden />
+        </button>
+      </div>
+      {view === "chart" ? (
+        <div className="flex-1 px-3 pt-2.5 pb-2.5">{chart}</div>
+      ) : (
+        <div className={full ? "" : "max-h-[252px] overflow-auto"}>{table}</div>
+      )}
+
+      {focus ? (
+        <ModalShell title={`${no} | ${title}`} subtitle={note} onClose={() => setFocus(null)} width="1440px" tone="plain">
+          {/* กล่องถูก portal ไป body — ห่อ `.dash` ใหม่ให้ได้สี/ตัวแปรของแดชบอร์ด */}
+          <div className="dash -m-5 flex flex-col gap-4 p-5">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-white" style={{ background: TONE[tone] }}>
+              <span className="text-12-5 font-bold">{focus === "chart" ? "มุมมองกราฟ" : "ตาราง"}</span>
+              <span className="ml-auto flex items-center gap-2">
+                {focus === "chart" ? extra : null}
+                {chart ? <Seg label="มุมมองในกล่อง" value={focus} options={VIEW_OPTS} onChange={setFocus} onDark /> : null}
+              </span>
+            </div>
+            <InModalCtx.Provider value>
+              {focus === "chart" && chart ? (
+                <BigCtx.Provider value>
+                  <div className="rounded-xl border border-(--dash-ring) bg-(--dash-surface) p-4">{chart}</div>
+                </BigCtx.Provider>
+              ) : (
+                <div className="max-h-[72vh] overflow-auto rounded-xl border border-(--dash-ring) bg-(--dash-surface)">{table}</div>
+              )}
+            </InModalCtx.Provider>
+          </div>
+        </ModalShell>
+      ) : null}
     </section>
   );
 }
 
-function Big({ value, unit, caption, badge, tone }: { value: number; unit: string; caption: string; badge?: ReactNode; tone?: string }) {
+/** ตารางเล็กของช่อง — คอลัมน์แรกชิดซ้าย/ติดซ้าย · ที่เหลือเป็นตัวเลขชิดขวา · `total` = แถวรวมพื้นเขียวอ่อน */
+function SimpleTable({ head, rows, total }: { head: string[]; rows: ReactNode[][]; total?: ReactNode[] }) {
+  const cell = "border-b border-(--dash-grid) px-2.5 py-1.5 whitespace-nowrap";
+  if (!rows.length) return <Empty />;
   return (
-    <div>
-      <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className={`text-30 leading-none font-semibold tracking-tight tabular-nums ${tone ?? "text-(--dash-ink)"}`}>{fmtNum(value)}</span>
-        <span className="text-13 text-(--dash-mut)">{unit}</span>
-        {badge ? <span className="ml-auto self-center">{badge}</span> : null}
-      </p>
-      <p className="mt-1.5 text-12 text-(--dash-mut)">{caption}</p>
-    </div>
-  );
-}
-
-type SubItem = { th: string; en: string; value: string; mute?: boolean; tone?: string; hint?: string };
-
-/** ตัวเลขย่อยใต้เส้นคั่น — แบ่งช่องเท่ากัน */
-function Split({ items }: { items: SubItem[] }) {
-  return (
-    <dl className="mt-auto grid grid-flow-col divide-x divide-(--dash-grid) border-t border-(--dash-grid) pt-3" style={{ gridAutoColumns: "1fr" }}>
-      {items.map((i) => (
-        <div key={i.en} className="min-w-0 px-3 first:pl-0 last:pr-0" title={i.hint}>
-          <dt className="truncate text-11-5 text-(--dash-mut)">
-            {i.th} ({i.en})
-          </dt>
-          <dd className={`mt-0.5 text-16 tabular-nums ${i.mute ? "text-(--dash-mut)" : `font-semibold ${i.tone ?? "text-(--dash-ink)"}`}`}>{i.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** แถวของการ์ดความเคลื่อนไหว — ช่วงเวลาซ้าย ตัวเลขขวา */
-function MoveRow({ label, items }: { label: string; items: SubItem[] }) {
-  return (
-    <div className="flex items-start gap-3 border-t border-(--dash-grid) pt-3 first-of-type:mt-auto">
-      <span className="mt-0.5 w-14 flex-none rounded-md bg-(--dash-sunken) px-1.5 py-0.5 text-center text-11-5 font-medium text-(--dash-ink-2)">{label}</span>
-      <dl className="grid min-w-0 flex-1 grid-flow-col gap-3" style={{ gridAutoColumns: "1fr" }}>
-        {items.map((i) => (
-          <div key={i.en} className="min-w-0" title={i.hint}>
-            <dt className="truncate text-11-5 text-(--dash-mut)">{i.th}</dt>
-            <dd className={`text-16 leading-tight font-semibold tabular-nums ${i.tone ?? "text-(--dash-ink)"}`}>
-              {i.value}
-              {i.hint ? <span className="ml-0.5 align-super text-10 text-(--dash-warn)">*</span> : null}
-            </dd>
-          </div>
+    <table className="w-full border-collapse text-12-5 tabular-nums">
+      <thead>
+        <tr>
+          {head.map((h, i) => (
+            <th key={h} className={`${cell} sticky top-0 z-10 bg-(--dash-sunken) text-11-5 font-semibold text-(--dash-mut) ${i ? "text-right" : "left-0 z-20 text-left"}`}>
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, ri) => (
+          <tr key={ri} className="transition-colors hover:bg-(--dash-hover)">
+            {r.map((c, i) => (
+              <td key={i} className={`${cell} ${i ? "text-right text-(--dash-ink-2)" : "sticky left-0 bg-(--dash-surface) font-medium text-(--dash-ink)"}`}>
+                {c}
+              </td>
+            ))}
+          </tr>
         ))}
-      </dl>
-    </div>
+      </tbody>
+      {total ? (
+        <tfoot>
+          <tr className="font-bold text-(--dash-ink)">
+            {total.map((c, i) => (
+              <td key={i} className={`${cell} sticky bottom-0 bg-(--mp-total) ${i ? "text-right" : "left-0"}`}>
+                {c}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      ) : null}
+    </table>
   );
 }
 
@@ -357,7 +648,7 @@ const COLUMNS = GROUPS.flatMap((g) => g.cols.map((c, i) => ({ ...c, first: i ===
 const SEP = "border-l border-(--dash-grid)";
 const HEAD = "sticky border-b border-(--dash-grid) bg-(--dash-sunken) font-medium text-(--dash-mut)";
 /** พื้นแถวกลุ่มงาน — สีหลักจาง ๆ (ทึบ เพราะคอลัมน์แรกติดซ้าย) */
-const FLEET_BG = "bg-[color-mix(in_oklab,var(--dash-accent),var(--dash-surface)_94%)]";
+const FLEET_BG = "bg-[color-mix(in_oklab,var(--mp-c1),var(--dash-surface)_92%)]";
 
 /**
  * % เต็มเป้า เป็นป้ายไล่ระดับสี: ≤ 80% แดง → 90% ส้ม → 100% เขียว (ต่อเนื่อง ไม่ใช่ขั้น)
@@ -395,22 +686,22 @@ function PlantTable({ fleets, total, truck, totalLabel }: { fleets: ReturnType<t
     return next;
   };
 
+  const inModal = useContext(InModalCtx);
   return (
-    <DashCard
-      title="Manpower รายกลุ่มงาน · ลูกค้า · แพล้นท์"
-      sub="กดแถวเพื่อเปิด/ปิด · เต็มเป้า = (ปฏิบัติงาน + ฝึกงาน) ÷ เป้าคน · อัตราว่าง = รอสรรหา + รอฝึกงาน · เป้ารถ = ตั้งเอง (ข้อมูลประกอบ)"
-      action={
+    <div>
+      <div className="flex items-center justify-end gap-2 border-b border-(--dash-grid) bg-(--dash-sunken) px-2.5 py-1.5">
+        <span className="mr-auto text-11-5 text-(--dash-mut)">กดแถวเพื่อเปิด/ปิด · เต็มเป้า = (ปฏิบัติงาน + ฝึกงาน) ÷ เป้าคน · อัตราว่าง = รอสรรหา + รอฝึกงาน</span>
         <div className="flex items-center gap-2">
           <button
             type="button"
             aria-pressed={showOwner}
             onClick={() => setShowOwner((v) => !v)}
             title={showOwner ? "ซ่อนคอลัมน์ผู้รับผิดชอบ" : "แสดงคอลัมน์ผู้รับผิดชอบ"}
-            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-12-5 font-medium shadow-(--dash-shadow) transition-colors ${
-              showOwner ? "border-(--dash-accent) bg-[color-mix(in_oklab,var(--dash-accent),transparent_88%)] text-(--dash-accent)" : "border-(--dash-ring) bg-(--dash-surface) text-(--dash-ink-2) hover:bg-(--dash-hover)"
+            className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-12 font-medium transition-colors ${
+              showOwner ? "border-(--mp-c1) bg-[color-mix(in_oklab,var(--mp-c1),transparent_88%)] text-(--mp-c1)" : "border-(--dash-ring) bg-(--dash-surface) text-(--dash-ink-2) hover:bg-(--dash-hover)"
             }`}
           >
-            <UserRound size={15} aria-hidden />
+            <UserRound size={14} aria-hidden />
             ผู้รับผิดชอบ
           </button>
           <button
@@ -420,15 +711,14 @@ function PlantTable({ fleets, total, truck, totalLabel }: { fleets: ReturnType<t
               setOpenCustomers(allOpen ? new Set() : new Set(customerKeys));
             }}
             title={allOpen ? "ปิดแพล้นท์ทั้งหมด" : "เปิดแพล้นท์ทั้งหมด"}
-            className="grid size-8 cursor-pointer place-items-center rounded-lg border border-(--dash-ring) bg-(--dash-surface) text-(--dash-ink-2) shadow-(--dash-shadow) hover:bg-(--dash-hover)"
+            className="grid size-7 cursor-pointer place-items-center rounded-lg border border-(--dash-ring) bg-(--dash-surface) text-(--dash-ink-2) hover:bg-(--dash-hover)"
           >
-            {allOpen ? <ChevronsDownUp size={16} aria-hidden /> : <ChevronsUpDown size={16} aria-hidden />}
+            {allOpen ? <ChevronsDownUp size={15} aria-hidden /> : <ChevronsUpDown size={15} aria-hidden />}
             <span className="sr-only">{allOpen ? "ปิดทั้งหมด" : "เปิดทั้งหมด"}</span>
           </button>
         </div>
-      }
-    >
-      <div className="max-h-[680px] overflow-auto rounded-xl border border-(--dash-grid)">
+      </div>
+      <div className={inModal ? "" : "max-h-[460px] overflow-auto"}>
         <table className="w-full border-collapse text-12-5">
           <thead>
             <tr>
@@ -513,7 +803,7 @@ function PlantTable({ fleets, total, truck, totalLabel }: { fleets: ReturnType<t
           ) : null}
         </table>
       </div>
-    </DashCard>
+    </div>
   );
 }
 
@@ -525,7 +815,7 @@ function NameCell({ level, open, label, hint }: { level: 0 | 1 | 2; open: boolea
         {open === null ? (
           <span className="w-4 flex-none" />
         ) : (
-          <ChevronRight size={14} aria-hidden className={`flex-none transition-transform ${level === 0 ? "text-(--dash-accent)" : "text-(--dash-mut)"} ${open ? "rotate-90" : ""}`} />
+          <ChevronRight size={14} aria-hidden className={`flex-none transition-transform ${level === 0 ? "text-(--mp-c1)" : "text-(--dash-mut)"} ${open ? "rotate-90" : ""}`} />
         )}
         <span className={level === 2 ? "" : "text-(--dash-ink)"}>{label}</span>
         {hint ? <span className="text-11-5 font-normal whitespace-nowrap text-(--dash-mut)">{hint}</span> : null}
@@ -604,7 +894,7 @@ function ExportButton({ fleets, filter, today }: { fleets: ReturnType<typeof gro
   ];
   return (
     <XlsxExportButton
-      className="h-9 px-3 text-13"
+      className="h-8 rounded-lg px-2.5 text-12-5"
       name="Manpower-รายวัน"
       count={rows.length}
       build={() => ({

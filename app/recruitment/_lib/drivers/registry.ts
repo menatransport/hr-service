@@ -868,6 +868,11 @@ export async function getDriverList(): Promise<DriverListRegistry> {
   return { ...rest, drivers: rows.filter((d) => d.active), siteTotals };
 }
 
+/** ทะเบียนทั้งหมด (ปัจจุบัน + พ้นสภาพ) รูปแถวเดียวกับ `getDriverList()` — ฐานพนักงานรายเดือนของรายงาน TurnOver */
+export async function getAllDriverListRows(): Promise<DriverListRecord[]> {
+  return (await readDriverListRows()).rows;
+}
+
 /** แท็บ “พ้นสภาพแล้ว” ของตารางทะเบียน (`GET /api/drivers/resigned`) — รูปแถวเดียวกับ `getDriverList()` */
 export async function getResignedDriverList(): Promise<DriverListRecord[]> {
   return (await readDriverListRows()).rows.filter((d) => !d.active);

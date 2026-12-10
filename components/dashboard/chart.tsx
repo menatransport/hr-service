@@ -32,7 +32,7 @@ interface TooltipItem {
 
 /**
  * กล่องลอยตอนชี้ — หัว = หมวด · แถว = ซีรีส์ที่มีค่า (ค่าศูนย์ซ่อน) · `total` = บรรทัดรวมท้าย
- * · `extra` = บรรทัดเสริมที่คิดจากแถวข้อมูล เช่น “สุทธิ +3”
+ * · `extra` = บรรทัดเสริมที่คิดจากแถวข้อมูล เช่น “สุทธิ +3” · `format` = รูปตัวเลข (ค่าตั้งต้น = จำนวนเต็มไทย)
  */
 export function ChartTooltip({
   active,
@@ -41,6 +41,7 @@ export function ChartTooltip({
   config,
   total,
   extra,
+  format = fmt,
 }: {
   active?: boolean;
   payload?: readonly TooltipItem[];
@@ -48,6 +49,7 @@ export function ChartTooltip({
   config: ChartConfig;
   total?: boolean;
   extra?: (row: Record<string, unknown>) => React.ReactNode;
+  format?: (n: number) => string;
 }) {
   if (!active || !payload?.length) return null;
   const items = payload.filter((p) => typeof p.value === "number" && p.value !== 0);
@@ -66,14 +68,14 @@ export function ChartTooltip({
             <li key={key} className="flex items-center gap-2 text-(--dash-ink-2)">
               <span aria-hidden className="size-2.5 flex-none rounded-[3px]" style={{ background: c?.color }} />
               <span className="flex-1">{c?.label ?? key}</span>
-              <span className="font-semibold text-(--dash-ink) tabular-nums">{fmt(p.value as number)}</span>
+              <span className="font-semibold text-(--dash-ink) tabular-nums">{format(p.value as number)}</span>
             </li>
           );
         })}
       </ul>
       {total && items.length > 1 ? (
         <p className="mt-1.5 flex justify-between border-t border-(--dash-grid) pt-1.5 text-(--dash-ink-2)">
-          รวม <span className="font-semibold text-(--dash-ink) tabular-nums">{fmt(sum)}</span>
+          รวม <span className="font-semibold text-(--dash-ink) tabular-nums">{format(sum)}</span>
         </p>
       ) : null}
       {extra ? <div className="mt-1.5 border-t border-(--dash-grid) pt-1.5">{extra(row)}</div> : null}
