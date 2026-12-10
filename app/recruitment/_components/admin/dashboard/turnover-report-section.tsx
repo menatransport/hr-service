@@ -12,8 +12,10 @@ import {
   TR_MONTHS,
   TR_TENURE_BANDS,
   buildTurnoverReport,
+  trDefaultYear,
   trNum,
   trPct,
+  trYearOptions,
   type TrBandRow,
   type TrCategoryBlock,
   type TrCountRow,
@@ -47,7 +49,8 @@ import {
  * · ตัวกรอง สาขา → ประเภทรถ → ลูกค้า (ไล่ชั้น ยกมาจากแท็บวิเคราะห์สาเหตุ · Bew 10 ธ.ค. 2569) — กรอง “คน” ทั้งฐานพนักงานและผู้ลาออกพร้อมกัน
  *   แล้วคิด `buildTurnoverReport` ใหม่ฝั่ง client · ลูกค้า = ลูกค้าล่าสุดในทะเบียน (ไม่มีประวัติย้ายลูกค้า)
  *   · ไม่ยกมา: เดือน (รายงานเป็นรายเดือนอยู่แล้ว) · ประเภทการออก/หมวดสาเหตุ (กรองได้แค่ฝั่งคนออก ฐานพนักงานไม่มี — Retention/Turnover เพี้ยน; มีแยกใน 4.x แล้ว)
- *   · กรองแล้ว 1.2 เหลือปีนี้ปีเดียว — ปีก่อนจากไฟล์ HR เป็นภาพรวมทั้งบริษัท แยกไม่ได้
+ *   · กรองแล้ว 1.2 เหลือเฉพาะปีที่ระบบคิด (ตั้งแต่ 2569) — ปีก่อนจากไฟล์ HR เป็นภาพรวมทั้งบริษัท แยกไม่ได้
+ * · เลือกปี (หัวรายงาน · `?year=` พ.ศ. ใน URL, ปีเริ่มต้นไม่มี param) — ม.ค. เปิดปีก่อนเป็นค่าเริ่มต้น (`trDefaultYear`)
  * · กราฟ | ตาราง: สลับได้ทีละช่อง (หัวช่อง) หรือทั้งหน้า (แถบหัวรายงาน) — กดทั้งหน้าแล้วทุกช่องกลับไปตามนั้น
  */
 
@@ -139,15 +142,26 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
   const [sites, setSites] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [customers, setCustomers] = useState<string[]>([]);
-  const { drivers, today } = board.reportInput;
+  const { drivers, today, file } = board.reportInput;
+  const [year, setYear] = useState(board.report.year);
+  const yearOptions = useMemo(() => trYearOptions(today).map((y) => ({ value: String(y), label: String(y + 543) })), [today]);
+  const changeYear = (v: string) => {
+    const y = Number(v);
+    setYear(y);
+    const url = new URL(window.location.href);
+    if (y === trDefaultYear(today)) url.searchParams.delete("year");
+    else url.searchParams.set("year", String(y + 543));
+    window.history.replaceState(window.history.state, "", url);
+  };
 
   /* ไล่ชั้น สาขา → ประเภทรถ → ลูกค้า · ตัวเลือกที่หลุดชั้นบนถูกตัดทิ้ง · hint = คนในฐานวันนี้ · ลาออกปีนี้ */
   const f = useMemo(() => {
     const pick = (sel: readonly string[], v: string) => sel.length === 0 || sel.includes(v);
-    const yearStart = `${today.slice(0, 4)}-01-01`;
+    const yearStart = `${year}-01-01`;
+    const asOf = String(year) === today.slice(0, 4) ? today : `${year}-12-31`;
     const hint = (ds: readonly TrFilterDriver[]) => {
-      const now = ds.filter((d) => d.startDateISO && d.startDateISO <= today && !d.exit).length;
-      const out = ds.filter((d) => d.exit?.kind === "resign" && d.exit.dateISO >= yearStart).length;
+      const now = ds.filter((d) => d.startDateISO && d.startDateISO <= asOf && (!d.exit || d.exit.dateISO > asOf)).length;
+      const out = ds.filter((d) => d.exit?.kind === "resign" && d.exit.dateISO >= yearStart && d.exit.dateISO <= asOf).length;
       return `${trNum(now)} คน · ออก ${trNum(out)}`;
     };
     const inReport = drivers.filter((d) => d.group !== "อื่น ๆ");
@@ -165,13 +179,19 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
       groupOptions: groupOpts.map((x) => ({ value: x, label: GROUP_LABEL[x] ?? x, hint: hint(siteRows.filter((d) => d.group === x)) })),
       customerOptions: custOpts.map((x) => ({ value: x, label: x, hint: hint(groupRows.filter((d) => d.customer === x)) })),
     };
-  }, [drivers, today, sites, groups, customers]);
+  }, [drivers, today, year, sites, groups, customers]);
   const activeCount = [sites, f.groups, f.customers].filter((x) => x.length).length;
-  /* ไม่กรอง = รายงานจากเซิร์ฟเวอร์ (มีปีก่อนจากไฟล์ HR) · กรอง = คิดใหม่ ไม่มีปีก่อน */
+  /* ไม่กรอง + ปีเดียวกับเซิร์ฟเวอร์ = ใช้รายงานที่มากับหน้า · เปลี่ยนปี = คิดใหม่ (มีปีก่อนจากไฟล์) · กรอง = คิดใหม่ ไม่มีปีจากไฟล์ */
   const report = useMemo(
-    () => (activeCount ? buildTurnoverReport(f.rows, today, { yearly: [] }, board.categories) : board.report),
-    [activeCount, f.rows, today, board.categories, board.report],
+    () =>
+      activeCount
+        ? buildTurnoverReport(f.rows, today, { yearly: [] }, board.categories, year)
+        : year === board.report.year
+          ? board.report
+          : buildTurnoverReport(drivers, today, file, board.categories, year),
+    [activeCount, f.rows, drivers, today, file, year, board.categories, board.report],
   );
+  const past = year < Number(today.slice(0, 4));
   const clearAll = () => {
     setSites([]);
     setGroups([]);
@@ -194,9 +214,10 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
                 className="text-14 font-bold tracking-wide"
                 title={`ภาพรวมทั้งปี · ข้อมูลจากทะเบียน พจส. · % รายเดือนถึง ${last ? `${last} ${yy}` : "-"} · จำนวนคนนับถึงวันนี้`}
               >
-                TURNOVER REPORT {be}
+                TURNOVER REPORT
               </h2>
-              <span className="text-11-5 text-white/70">% รายเดือนถึง {last ? `${last} ${yy}` : "-"}</span>
+              <Seg label="ปีของรายงาน" value={String(year)} options={yearOptions} onChange={changeYear} onDark />
+              <span className="text-11-5 text-white/70">{past ? `ทั้งปี ${be}` : `% รายเดือนถึง ${last ? `${last} ${yy}` : "-"}`}</span>
               <span className="flex flex-wrap items-center gap-1.5">
                 <DashMultiFilter label="สาขา" allLabel="ทุกสาขา" values={sites} options={f.siteOptions} onChange={setSites} />
                 <DashMultiFilter label="ประเภทรถ" allLabel="ทุกประเภท" values={f.groups} options={f.groupOptions} onChange={setGroups} />
@@ -244,7 +265,7 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
                 cols="grid-cols-3 sm:grid-cols-5"
                 items={[
                   { label: `Existing ${report.year - 1}`, value: trNum(k.existing), accent: true },
-                  { label: "คงเหลือปัจจุบัน", value: trNum(k.existingRemain) },
+                  { label: past ? "คงเหลือสิ้นปี" : "คงเหลือปัจจุบัน", value: trNum(k.existingRemain) },
                   { label: "ลาออกสะสม", value: trNum(k.existingExits) },
                   { label: "Turnover Avg. YTD", value: trPct(k.existingTurnover, 1) },
                   { label: "Retention YTD", value: trPct(k.existingRetention, 0) },
@@ -602,13 +623,13 @@ function YearlyTable({ report, filtered }: { report: TrReport; filtered?: boolea
   return (
     <XlTable
       no="1.2"
-      title={filtered ? "%Turn Over รายเดือน · เฉพาะที่กรอง (ปีนี้)" : "%Turn Over เทียบรายปี (ทุกประเภทรถ)"}
-      source={filtered ? "system" : "file"}
+      title={filtered ? "%Turn Over รายเดือน · เฉพาะที่กรอง" : "%Turn Over เทียบรายปี (ทุกประเภทรถ)"}
+      source={report.yearly.some((y) => y.source === "file") ? "file" : "system"}
       tone="blue"
       note={
         filtered
-          ? "กรองแล้วเหลือปีนี้ปีเดียว — ปีก่อนหน้ามาจากไฟล์ HR ซึ่งเป็นภาพรวมทั้งบริษัท แยกสาขา/ประเภทรถ/ลูกค้าไม่ได้"
-          : `ปี ${report.year + 543} คิดจากระบบ · ปีก่อนหน้าจากไฟล์ HR (ระบบไม่มีฐานพนักงานย้อนหลัง)`
+          ? "กรองแล้วเหลือเฉพาะปีที่ระบบคิด (ตั้งแต่ 2569) — ปีก่อนหน้ามาจากไฟล์ HR ซึ่งเป็นภาพรวมทั้งบริษัท แยกสาขา/ประเภทรถ/ลูกค้าไม่ได้"
+          : "ตั้งแต่ปี 2569 คิดจากระบบ · ปีก่อนหน้าจากไฟล์ HR (ระบบไม่มีฐานพนักงานย้อนหลัง)"
       }
       chart={<YearlyChart yearly={report.yearly} />}
     >

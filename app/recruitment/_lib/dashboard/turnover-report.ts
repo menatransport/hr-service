@@ -12,6 +12,8 @@
  * · New Joiner = เริ่มงานในปี · Existing = อยู่ในฐาน ณ 31 ธ.ค. ปีก่อน · คนที่ย้ายไปรถร่วม/พจส. ไม่อยู่ในสองกลุ่มนี้
  * · Retention รายเดือน = คนในกลุ่ม (ที่เริ่มแล้ว) ที่ยังอยู่ ณ สิ้นเดือน ÷ คนในกลุ่มที่เริ่มแล้ว
  * · ตัวเลขรายเดือน (%) คิดเฉพาะเดือนที่ปิดแล้ว · จำนวนคนรายเดือนนับถึงวันนี้
+ * · **เลือกปีได้** (10 ธ.ค. 2569 เตรียมข้ามปี) — ปีก่อนหน้า = ปิดครบ 12 เดือน นับถึง 31 ธ.ค. ปีนั้น (`asOf`)
+ *   ปีที่ระบบคิดได้เริ่ม `TR_FIRST_SYSTEM_YEAR` (2569) · 1.2 = ปีก่อน 2569 จากไฟล์ + ตั้งแต่ 2569 จากระบบ
  */
 
 import type { ExitType } from "@/app/recruitment/_lib/resign-reasons/types";
@@ -121,6 +123,32 @@ export interface TrTenureMonthly {
   total: number;
 }
 
+/* ------------------------------------------------------------------ ปี */
+
+/** ปีแรก (ค.ศ.) ที่รายงานคิดจากทะเบียนในระบบ — ปีก่อนหน้ามีแค่ % รายเดือนจากไฟล์ HR */
+export const TR_FIRST_SYSTEM_YEAR = 2026;
+
+/** ปีที่เลือกได้ (ค.ศ.) — 2569 ถึงปีนี้ ใหม่สุดก่อน */
+export function trYearOptions(todayISO: string): number[] {
+  const cur = Number(todayISO.slice(0, 4));
+  const out: number[] = [];
+  for (let y = cur; y >= TR_FIRST_SYSTEM_YEAR; y--) out.push(y);
+  return out;
+}
+
+/** ปีเริ่มต้น — เดือน ม.ค. ยังไม่มีเดือนที่ปิด (รายงานว่าง) จึงเปิดปีก่อนแทน */
+export function trDefaultYear(todayISO: string): number {
+  const cur = Number(todayISO.slice(0, 4));
+  return todayISO.slice(5, 7) === "01" && cur - 1 >= TR_FIRST_SYSTEM_YEAR ? cur - 1 : cur;
+}
+
+/** `?year=` (พ.ศ. หรือ ค.ศ.) → ปี ค.ศ. ที่เลือกได้ · ค่าแปลก/ไม่มี = `trDefaultYear` */
+export function trYearOf(param: unknown, todayISO: string): number {
+  const n = Number(param);
+  const ce = n > 2400 ? n - 543 : n;
+  return trYearOptions(todayISO).includes(ce) ? ce : trDefaultYear(todayISO);
+}
+
 /* ------------------------------------------------------------------ ป้าย */
 
 export const TR_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."] as const;
@@ -170,23 +198,31 @@ const perHead = (a: number, hc: number): Num => (hc >= 1 ? a / hc : null);
 
 /* ------------------------------------------------------------------ คิด */
 
-/** `categories` = หมวดสาเหตุจาก Reason Code Master (อักษรนำของรหัส) */
+/**
+ * `categories` = หมวดสาเหตุจาก Reason Code Master (อักษรนำของรหัส)
+ * · `year` = ปี ค.ศ. ที่ดู (ค่าตั้งต้น = ปีของ `todayISO`) · ปีก่อนหน้า = ปิดครบ 12 เดือน นับถึง 31 ธ.ค.
+ * · `history` = เติมปีก่อน ๆ ของระบบลง `yearly` (ภายในเรียกตัวเองด้วย `false`)
+ */
 export function buildTurnoverReport(
   drivers: readonly TrDriver[],
   todayISO: string,
   file: TrFileData,
   categories: readonly { prefix: string; label: string }[],
+  year = Number(todayISO.slice(0, 4)),
+  history = true,
 ): TrReport {
   const CATEGORY_LABELS = new Map(categories.map((c) => [c.prefix, c.label]));
-  const year = Number(todayISO.slice(0, 4));
+  const past = year < Number(todayISO.slice(0, 4));
+  /** วันที่นับถึง — ปีนี้ = วันนี้ · ปีก่อน = 31 ธ.ค. ปีนั้น */
+  const asOf = past ? `${year}-12-31` : todayISO;
   const yearStart = `${year}-01-01`;
   const prevEnd = monthEnd(year, -1);
-  const curMonth = Number(todayISO.slice(5, 7)) - 1;
-  const closed = curMonth; // เดือน 0..curMonth-1 ปิดแล้ว
+  const curMonth = Number(asOf.slice(5, 7)) - 1;
+  const closed = past ? 12 : curMonth; // เดือน 0..closed-1 ปิดแล้ว
   const ends = TR_MONTHS.map((_, m) => monthEnd(year, m));
   const starts = TR_MONTHS.map((_, m) => `${year}-${pad(m + 1)}-01`);
   /** ช่วงที่นับจำนวนคน: ถึงวันนี้ */
-  const countTo = (m: number) => (m === curMonth ? todayISO : ends[m]);
+  const countTo = (m: number) => (m === curMonth ? asOf : ends[m]);
   const countable = (m: number) => m <= curMonth;
 
   const rateRow = (name: string, ds: readonly TrDriver[]): TrRateRow => {
@@ -228,8 +264,8 @@ export function buildTurnoverReport(
       turnovers.push(perHead(inCohort.filter((d) => resignedIn(d, starts[m], ends[m])).length, (s + e) / 2));
       return div(e, started.length);
     });
-    const remain = inCohort.filter((d) => !d.exit).length;
-    const exits = inCohort.filter(isResign).length;
+    const remain = inCohort.filter((d) => !d.exit || d.exit.dateISO > asOf).length;
+    const exits = inCohort.filter((d) => isResign(d) && d.exit!.dateISO <= asOf).length;
     return { name, base: inCohort.length, remain, exits, turnover: mean(turnovers), retention: div(remain, inCohort.length), months };
   };
 
@@ -239,7 +275,7 @@ export function buildTurnoverReport(
     return [...TYPE_ORDER.map((k) => make(k, scoped.filter((d) => typeOf(d) === k))), make("รวม", scoped)];
   }
 
-  const newJoiners = drivers.filter((d) => d.startDateISO >= yearStart && d.startDateISO <= todayISO);
+  const newJoiners = drivers.filter((d) => d.startDateISO >= yearStart && d.startDateISO <= asOf);
   const existing = drivers.filter((d) => activeAt(d, prevEnd));
   const rate = grouped(drivers, rateRow);
   const newJoiner = grouped(newJoiners, (n, ds) => retentionRow(n, ds, false));
@@ -250,7 +286,7 @@ export function buildTurnoverReport(
   const ex = total(existingRows);
 
   /* ---------- ลาออกในปี (นับถึงวันนี้) */
-  const leavers = drivers.filter((d) => resignedIn(d, yearStart, todayISO));
+  const leavers = drivers.filter((d) => resignedIn(d, yearStart, asOf));
 
   const countRow = (name: string, ds: TrDriver[], all: TrDriver[]): TrCountRow => {
     const months = TR_MONTHS.map((_, m) => (countable(m) ? ds.filter((d) => d.exit!.dateISO >= starts[m] && d.exit!.dateISO <= countTo(m)).length : 0));
@@ -304,9 +340,17 @@ export function buildTurnoverReport(
     return { rows, total: n };
   };
 
+  /* ไฟล์ = เฉพาะปีก่อนที่ระบบคิดได้ · ตั้งแต่ 2569 คิดจากระบบทุกปีจนถึงปีที่ดู */
+  const systemYear = (y: number) => {
+    const r = y === year ? rt : buildTurnoverReport(drivers, todayISO, { yearly: [] }, categories, y, false).rate.at(-1)!;
+    return { year: String(y + 543), months: r.months, avg: r.avg, source: "system" as const };
+  };
   const yearly = [
-    ...file.yearly.filter((y) => Number(y.year) - 543 < year).map((y) => ({ ...y, source: "file" as const })),
-    { year: String(year + 543), months: rt.months, avg: rt.avg, source: "system" as const },
+    ...file.yearly
+      .filter((y) => Number(y.year) - 543 < Math.min(year, TR_FIRST_SYSTEM_YEAR))
+      .map((y) => ({ ...y, source: "file" as const })),
+    ...(history ? Array.from({ length: Math.max(0, year - TR_FIRST_SYSTEM_YEAR) }, (_, i) => systemYear(TR_FIRST_SYSTEM_YEAR + i)) : []),
+    systemYear(year),
   ];
 
   return {

@@ -31,7 +31,8 @@ function siteOf(d: DriverListRecord, group: ToGroup): RecruitSite {
   return group === "Mixer L" || group === "Mixer S" ? "latkrabang" : "saraburi-bangpakong";
 }
 
-export async function getTurnoverBoard(): Promise<ToBoard> {
+/** `year` = ปี ค.ศ. ที่เปิด (จาก `?year=` ผ่าน `trYearOf`) · ไม่ส่ง = ปีของวันนี้ */
+export async function getTurnoverBoard(year?: number): Promise<ToBoard> {
   const [all, master] = await Promise.all([getAllDriverListRows(), getResignMaster()]);
   const byCode = new Map(master.reasons.map((r) => [r.code, r]));
   const today = todayInBangkok();
@@ -56,7 +57,7 @@ export async function getTurnoverBoard(): Promise<ToBoard> {
       customer: d.customer.trim(),
     };
   });
-  const report = buildTurnoverReport(drivers, today, TURNOVER_FILE_DATA, categories);
+  const report = buildTurnoverReport(drivers, today, TURNOVER_FILE_DATA, categories, year);
 
   return {
     report,
