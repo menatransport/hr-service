@@ -684,7 +684,11 @@ export function DriverRegistryView({
 
   /* Exit Interview — สิทธิ์ย่อย `exit-interview` (ค่าเริ่มต้นไม่เห็น) · สถานะโหลดเฉพาะตอนเปิดแท็บพ้นสภาพ */
   const canInterview = useCanSee(EXIT_INTERVIEW_MENU);
-  const { summary: interviewSummary, reload: reloadInterviews } = useInterviewSummary(resignedTab && canInterview, registry);
+  /* แท็บทำงานโหลดด้วย — ปุ่มสัมภาษณ์ก่อนพ้นสภาพ (10 ธ.ค. 2569) */
+  const { summary: interviewSummary, reload: reloadInterviews } = useInterviewSummary(
+    (resignedTab || employment === "current") && canInterview,
+    registry,
+  );
   /* ชีต DataLog ของ HR ส่วนกลาง — ดึงมาเสริมทุกครั้งที่เปิดแท็บ ได้ข้อมูลใหม่ = โหลดรายชื่อ (รหัสสาเหตุ) + สถานะใหม่เงียบ ๆ */
   const dataLogSync = useDataLogSync(resignedTab && canInterview, () => {
     reloadInterviews();
@@ -1139,7 +1143,15 @@ export function DriverRegistryView({
   return (
     <ExitInterviewContext.Provider value={interviewCtx}>
     <div className="flex flex-col gap-4">
-      {interviewOf ? <ExitInterviewDrawer drivercode={interviewOf} onClose={() => setInterviewOf(null)} /> : null}
+      {interviewOf ? (
+        <ExitInterviewDrawer
+          drivercode={interviewOf}
+          onClose={() => {
+            setInterviewOf(null);
+            reloadInterviews();
+          }}
+        />
+      ) : null}
       
 
       <SummaryPanel label="สรุปทะเบียน">
@@ -1769,7 +1781,8 @@ function driverHref(driver: DriverListRecord) {
 /**
  * คอลัมน์ “จัดการ” — ปุ่มไอคอนของแถวรวมเป็นกลุ่มเดียว ขนาดเท่ากัน กดง่าย (25 พ.ย. 2569)
  *
- * - Exit Interview — แท็บพ้นสภาพ + สิทธิ์ `exit-interview` · จุดเหลือง = ถึงรอบต้องโทร · จุดแดง = เลยกำหนด
+ * - Exit Interview — สิทธิ์ `exit-interview` · แท็บพ้นสภาพ: จุดเหลือง = ถึงรอบต้องโทร · จุดแดง = เลยกำหนด
+ *   · แท็บทำงาน: สัมภาษณ์ก่อนพ้นสภาพได้ จุดเขียว = บันทึกไว้แล้ว (10 ธ.ค. 2569)
  * - ทำเอกสาร (ใบลาออก + แบบสอบถาม) — แท็บพ้นสภาพ
  * - ดูรายละเอียด — ทุกคน ทุกแท็บ (ทางเข้าหน้ารายละเอียดทางเดียวของแถว · Bew 6 พ.ย. 2569)
  *   ไม่มีสิทธิ์ `registry-profile` = หน้าประวัติอ่านอย่างเดียว ไม่เห็นแท็บเอกสาร (กันที่หน้านั้นเอง)
@@ -1795,6 +1808,8 @@ function RowActions({
           <ExitInterviewAction driver={driver} className={btn} />
           <ResignDocumentsButton driver={driver} className={btn} />
         </>
+      ) : driver.active ? (
+        <ExitInterviewAction driver={driver} className={btn} />
       ) : null}
       <Link href={href} aria-label={`ดูรายละเอียด ${driver.name || ""}`.trim()} title="ดูรายละเอียด" className={btn}>
         <Eye size={16} strokeWidth={1.8} aria-hidden />

@@ -28,6 +28,8 @@ import { deriveReference, fillReference } from "./derive";
  *
  * `hr_service.driver_exit_interview` หนึ่งแถวต่อการพ้นสภาพหนึ่งครั้ง (`drivercode` + `exitDateISO`)
  * — กลับมาทำงานแล้วออกอีกรอบได้แถวใหม่ ของรอบเก่าไม่หาย
+ * — สัมภาษณ์ก่อนพ้นสภาพได้ (คนที่ยังทำงาน) เก็บเป็น `exitDateISO: ""` แล้วย้ายไปวันพ้นสภาพจริงเองเมื่อพ้นสภาพ
+ *   (`adoptPreExit()` · 10 ธ.ค. 2569) ไม่ต้องสัมภาษณ์ใหม่
  *
  * รหัสสาเหตุหลัก/รองเขียนลง `master_driver.resignation` (แหล่งเดียวที่ทะเบียน/แดชบอร์ด/ส่งออกอ่าน)
  * ส่วนคำตอบอยู่ที่นี่ที่เดียว
@@ -53,9 +55,9 @@ async function col() {
 
 /* ------------------------------------------------------------------ อ่าน */
 
-function refOf(d: DriverRecord): InterviewDriverRef {
-  const r = d.resignation!;
-  const days = tenureDays(d.startDateISO, r.dateISO);
+function refOf(d: DriverRecord, exitDateISO: string): InterviewDriverRef {
+  const r = exitDateISO ? d.resignation : undefined;
+  const days = tenureDays(d.startDateISO, exitDateISO || todayInBangkok());
   return {
     drivercode: d.drivercode,
     name: d.name,
@@ -66,14 +68,14 @@ function refOf(d: DriverRecord): InterviewDriverRef {
     plant: d.plant,
     siteLabel: d.siteLabel,
     startDateISO: d.startDateISO,
-    exitDateISO: r.dateISO,
+    exitDateISO,
     tenureDays: days,
     tenureBand: tenureBand(days),
-    reasonCode: r.reasonCode,
-    reasonLabel: r.reasonLabel,
-    exitType: r.exitType,
-    secondaryCodes: r.secondaryCodes,
-    note: r.note,
+    reasonCode: r?.reasonCode ?? "",
+    reasonLabel: r?.reasonLabel ?? "",
+    exitType: r?.exitType ?? "",
+    secondaryCodes: r?.secondaryCodes ?? [],
+    note: r?.note ?? "",
   };
 }
 
@@ -93,27 +95,68 @@ function fromDoc(doc: InterviewDoc | null, drivercode: string, exitDateISO: stri
   };
 }
 
-/** คนที่สัมภาษณ์ได้ = พ้นสภาพแบบ `resign` (ไม่ใช่ย้ายไปรถร่วม/พจส.) และมีวันที่พ้นสภาพ */
-async function interviewable(code: string): Promise<DriverRecord> {
+/** คีย์วันที่ของแถวสัมภาษณ์ที่ทำก่อนพ้นสภาพ */
+const PRE_EXIT = "";
+
+/**
+ * คนที่สัมภาษณ์ได้ = พ้นสภาพแบบ `resign` (ไม่ใช่ย้ายไปรถร่วม/พจส.) หรือยังทำงานอยู่ (สัมภาษณ์ก่อนพ้นสภาพ)
+ * คืนวันพ้นสภาพที่ใช้เป็นคีย์ — ยังทำงาน = `""`
+ */
+async function interviewable(code: string): Promise<{ driver: DriverRecord; exitDateISO: string }> {
   const driver = await getDriver(code.trim());
   if (!driver) throw new ExitInterviewError(`ไม่พบรหัส ${code} ในทะเบียนประวัติ`, 404);
-  if (driver.active || !driver.resignation || driver.resignation.kind !== "resign")
-    throw new ExitInterviewError("Exit Interview ใช้ได้กับพนักงานที่พ้นสภาพแล้วเท่านั้น (ไม่รวมย้ายไปรถร่วม/พจส.)");
-  return driver;
+  if (driver.active) return { driver, exitDateISO: PRE_EXIT };
+  if (!driver.resignation || driver.resignation.kind !== "resign" || !driver.resignation.dateISO)
+    throw new ExitInterviewError("Exit Interview ใช้ได้กับพนักงานที่ยังทำงาน หรือพ้นสภาพแบบลาออก/ปลด (ไม่รวมย้ายไปรถร่วม/พจส.)");
+  await adoptPreExit([{ drivercode: driver.drivercode, exitDateISO: driver.resignation.dateISO }]);
+  return { driver, exitDateISO: driver.resignation.dateISO };
+}
+
+/**
+ * พ้นสภาพแล้วแต่ยังไม่มีแถวของรอบนี้ + มีแถวที่สัมภาษณ์ไว้ก่อนพ้นสภาพ → ย้ายแถวนั้นมาเป็นของวันพ้นสภาพ
+ * (คำตอบเดิมตามมาทั้งหมด ไม่ต้องสัมภาษณ์ใหม่) · เรียกก่อนทุกเส้นที่อ่านตามวันพ้นสภาพ
+ */
+export async function adoptPreExit(exits: { drivercode: string; exitDateISO: string }[]): Promise<void> {
+  const dated = exits.filter((e) => e.exitDateISO);
+  if (!dated.length) return;
+  const c = await col();
+  const docs = await c
+    .find({ drivercode: { $in: [...new Set(dated.map((e) => e.drivercode))] } }, { projection: { drivercode: 1, exitDateISO: 1 } })
+    .toArray();
+  const have = new Set(docs.map((d) => `${d.drivercode}|${d.exitDateISO}`));
+  for (const { drivercode, exitDateISO } of dated) {
+    if (!have.has(`${drivercode}|${PRE_EXIT}`) || have.has(`${drivercode}|${exitDateISO}`)) continue;
+    /* ชนกับแถวที่เพิ่งสร้างพร้อมกัน (ซิงก์ชีต) = ปล่อยแถวเดิมไว้ */
+    await c.updateOne({ drivercode, exitDateISO: PRE_EXIT }, { $set: { exitDateISO } }).catch(() => {});
+  }
 }
 
 export async function getExitInterview(code: string): Promise<ExitInterviewBundle> {
-  const driver = await interviewable(code);
-  const exitDateISO = driver.resignation!.dateISO;
+  const { driver, exitDateISO } = await interviewable(code);
   const doc = await (await col()).findOne({ drivercode: driver.drivercode, exitDateISO });
   const interview = fromDoc(doc, driver.drivercode, exitDateISO);
   interview.reference = fillReference(interview.reference, await deriveReference(driver));
   return {
-    driver: refOf(driver),
+    driver: refOf(driver, exitDateISO),
     interview,
     stage: stageOf(doc ? interview : null, exitDateISO, todayInBangkok()),
     saved: Boolean(doc),
   };
+}
+
+/** สถานะของคนที่ยังทำงานแต่สัมภาษณ์ไว้แล้ว — ปุ่มในแท็บ “ทำงาน” */
+export async function getPreExitSummaries(): Promise<InterviewSummaryRow[]> {
+  const docs = await (await col())
+    .find({ exitDateISO: PRE_EXIT }, { projection: { drivercode: 1, outcome: 1, wave1: 1, wave2: 1, safetyFlag: 1 } })
+    .toArray();
+  const today = todayInBangkok();
+  return docs.map((d) => ({
+    drivercode: d.drivercode,
+    exitDateISO: PRE_EXIT,
+    stage: stageOf(fromDoc(d, d.drivercode, PRE_EXIT), PRE_EXIT, today),
+    wave2DueISO: "",
+    safetyFlag: Boolean(d.safetyFlag),
+  }));
 }
 
 /**
@@ -124,6 +167,7 @@ export async function getInterviewSummaries(
   exits: { drivercode: string; exitDateISO: string }[],
 ): Promise<InterviewSummaryRow[]> {
   if (!exits.length) return [];
+  await adoptPreExit(exits);
   const docs = await (await col())
     .find(
       { drivercode: { $in: [...new Set(exits.map((e) => e.drivercode))] } },
@@ -148,6 +192,7 @@ export async function getInterviewSummaries(
 export async function getInterviewsFor(
   exits: { drivercode: string; exitDateISO: string }[],
 ): Promise<Map<string, ExitInterview>> {
+  await adoptPreExit(exits);
   const docs = await (await col())
     .find({ drivercode: { $in: [...new Set(exits.map((e) => e.drivercode))] } })
     .toArray();
@@ -219,9 +264,10 @@ export interface SaveInput {
  * - รหัสรอง ≤ 2 ตัว ไม่ซ้ำกันและไม่ซ้ำรหัสหลัก ต้องมีอยู่ใน master
  */
 export async function saveExitInterview(code: string, input: SaveInput, actor: string): Promise<ExitInterviewBundle> {
-  const driver = await interviewable(code);
-  const r = driver.resignation!;
-  const exitDateISO = r.dateISO;
+  const { driver, exitDateISO } = await interviewable(code);
+  /* ยังทำงาน = ไม่มีระเบียนพ้นสภาพให้เขียนรหัส — Wave 2 / รหัสสาเหตุ รอหลังพ้นสภาพ */
+  const preExit = !exitDateISO;
+  const r = driver.resignation ?? { reasonCode: "", secondaryCodes: [] as string[] };
   const c = await col();
   const before = fromDoc(await c.findOne({ drivercode: driver.drivercode, exitDateISO }), driver.drivercode, exitDateISO);
 
@@ -265,6 +311,7 @@ export async function saveExitInterview(code: string, input: SaveInput, actor: s
   };
 
   if (wave1.completed && !wave1.dateISO) throw new ExitInterviewError("ระบุวันที่สัมภาษณ์ Wave 1 ก่อนบันทึกว่าเสร็จ");
+  if (preExit && Object.values(wave2).some(Boolean)) throw new ExitInterviewError("Wave 2 โทรได้หลังพ้นสภาพแล้วเท่านั้น");
   if (wave2.completed && !wave1.completed) throw new ExitInterviewError("ต้องบันทึก Wave 1 ให้เสร็จก่อน Wave 2");
   if (wave2.completed && !wave2.dateISO) throw new ExitInterviewError("ระบุวันที่โทร Wave 2 ก่อนบันทึกว่าเสร็จ");
 
@@ -273,8 +320,10 @@ export async function saveExitInterview(code: string, input: SaveInput, actor: s
     throw new ExitInterviewError("บันทึก N1 ได้เมื่อโทรไม่รับครบ 3 ครั้ง (คนละวัน คนละช่วงเวลา)");
 
   /* ---- รหัส */
-  const codes = obj(input.codes);
-  let primary = outcome === "N1" || outcome === "N2" ? outcome : text(codes.primary, 8).toUpperCase() || r.reasonCode;
+  const codes = preExit ? {} : obj(input.codes);
+  let primary = preExit
+    ? ""
+    : outcome === "N1" || outcome === "N2" ? outcome : text(codes.primary, 8).toUpperCase() || r.reasonCode;
   const secondary = [
     ...new Set((Array.isArray(codes.secondary) ? codes.secondary : []).map((x) => text(x, 8).toUpperCase()).filter(Boolean)),
   ];
@@ -333,6 +382,7 @@ export async function saveExitInterview(code: string, input: SaveInput, actor: s
   };
 
   await c.updateOne({ drivercode: driver.drivercode, exitDateISO }, { $set: doc }, { upsert: true });
+  if (preExit) return getExitInterview(driver.drivercode);
   const drivers = await hrCol("drivers");
   /* กรองแค่รหัส — ระเบียนเก่าที่นำเข้าจาก Excel เก็บวันที่ไว้ใน `resignation.date` ไม่ใช่ `dateISO` */
   await drivers.updateOne({ drivercode: driver.drivercode, statusOverride: "resigned" }, { $set: resignationSet });

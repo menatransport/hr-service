@@ -4,6 +4,7 @@ import { hrCol } from "@/lib/db";
 import { EXIT_DATALOG_SHEET_ID } from "@/lib/google-sheet";
 import { GoogleSheetAccessError, readSheetValues, serialToISO, type SheetCell } from "@/lib/google-sheets-api";
 import { getResignMaster } from "@/app/recruitment/_lib/resign-reasons/store";
+import { adoptPreExit } from "@/app/recruitment/_lib/exit-interview/store";
 import {
   emptyInterview,
   Q1_BANDS,
@@ -213,6 +214,15 @@ export async function runSync(opts: { values?: SheetCell[][]; dryRun?: boolean }
     .find({ drivercode: { $in: codes } }, { projection: { drivercode: 1, statusOverride: 1, resignation: 1 } })
     .toArray();
   const driverOf = new Map(docs.map((d) => [d.drivercode, d]));
+  /* สัมภาษณ์ไว้ก่อนพ้นสภาพ → ย้ายเป็นแถวของวันพ้นสภาพก่อน ชีตจะได้เติมแถวเดิม ไม่สร้างแถวซ้ำ */
+  await adoptPreExit(
+    docs.flatMap((d) => {
+      const res = d.resignation;
+      if (d.statusOverride !== "resigned" || !res) return [];
+      const iso = String(res.dateISO ?? (res.date instanceof Date ? res.date.toISOString() : (res.date ?? ""))).slice(0, 10);
+      return [{ drivercode: d.drivercode, exitDateISO: iso }];
+    }),
+  );
   const existing = new Map(
     (await interviews.find({ drivercode: { $in: codes } }).toArray()).map((d) => [`${d.drivercode}|${d.exitDateISO}`, d]),
   );

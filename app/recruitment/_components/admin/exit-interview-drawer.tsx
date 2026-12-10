@@ -187,9 +187,13 @@ export function ExitInterviewDrawer({ drivercode, onClose }: { drivercode: strin
 
   const d = bundle?.driver;
   const noData = form?.outcome === "N1" || form?.outcome === "N2";
-  const wave2Window = d
-    ? `${formatThaiDate(addDaysISO(d.exitDateISO, WAVE2_OPEN_DAYS))} – ${formatThaiDate(addDaysISO(d.exitDateISO, WAVE2_DUE_DAYS))}`
-    : "";
+  /** ยังทำงานอยู่ — สัมภาษณ์ก่อนพ้นสภาพ: ทำ Wave 1 ได้ · Wave 2 และรหัสสาเหตุรอหลังพ้นสภาพ (ข้อมูลย้ายตามไปเอง) */
+  const preExit = Boolean(d && !d.exitDateISO);
+  const wave2Window = preExit
+    ? "หลังพ้นสภาพ"
+    : d
+      ? `${formatThaiDate(addDaysISO(d.exitDateISO, WAVE2_OPEN_DAYS))} – ${formatThaiDate(addDaysISO(d.exitDateISO, WAVE2_DUE_DAYS))}`
+      : "";
 
   /* portal ไป `body` — หน้าแม่ห่อด้วย `animate-rise` (transform ค้าง) ทำให้ `fixed` ไปยึดคอลัมน์เนื้อหา
      แผงจึงสูงเท่าทั้งหน้า ปุ่มบันทึกตกไปท้ายหน้า และฉากหลังไม่คลุมจอ (ดู `modal-shell.tsx`) */
@@ -227,11 +231,13 @@ export function ExitInterviewDrawer({ drivercode, onClose }: { drivercode: strin
             </div>
             {d ? (
               <p className="mt-0.5 flex flex-wrap gap-x-3 text-12 text-mut">
-                <span>พ้นสภาพ {formatThaiDate(d.exitDateISO, "full")}</span>
+                <span>{preExit ? "ยังทำงานอยู่ · สัมภาษณ์ก่อนพ้นสภาพ" : `พ้นสภาพ ${formatThaiDate(d.exitDateISO, "full")}`}</span>
                 {d.tenureDays == null ? null : <span>อายุงาน {d.tenureDays} วัน</span>}
-                <span>
-                  <span className="font-mono font-semibold text-ink">{d.reasonCode}</span> {d.reasonLabel}
-                </span>
+                {preExit ? null : (
+                  <span>
+                    <span className="font-mono font-semibold text-ink">{d.reasonCode}</span> {d.reasonLabel}
+                  </span>
+                )}
               </p>
             ) : null}
           </div>
@@ -255,7 +261,7 @@ export function ExitInterviewDrawer({ drivercode, onClose }: { drivercode: strin
                 ? "skip"
                 : form.wave2.completed
                   ? "done"
-                  : !form.wave1.completed
+                  : preExit || !form.wave1.completed
                     ? "locked"
                     : bundle.stage === "wave2_late"
                       ? "late"
@@ -283,6 +289,10 @@ export function ExitInterviewDrawer({ drivercode, onClose }: { drivercode: strin
               {noData ? (
                 <Empty icon={<Lock size={18} aria-hidden />} title={`ผลการติดต่อเป็น ${form.outcome} — ไม่ต้องโทร Wave 2`}>
                   เปลี่ยนผลการติดต่อได้ที่แท็บ Wave 1
+                </Empty>
+              ) : preExit ? (
+                <Empty icon={<Lock size={18} aria-hidden />} title="ยังโทร Wave 2 ไม่ได้ — ยังไม่พ้นสภาพ">
+                  เมื่อพ้นสภาพแล้ว คำตอบที่บันทึกไว้จะย้ายไปอยู่กับรอบพ้นสภาพเอง แล้วโทรกลับวันที่ {WAVE2_OPEN_DAYS}–{WAVE2_DUE_DAYS} หลังออก
                 </Empty>
               ) : !form.wave1.completed ? (
                 <Empty
@@ -329,6 +339,11 @@ export function ExitInterviewDrawer({ drivercode, onClose }: { drivercode: strin
             /* ── สรุป ── */
             <div className="flex flex-col gap-4">
               <Overview form={form} stage={bundle.stage} exitDateISO={d.exitDateISO} onTab={go} />
+              {preExit ? (
+                <Card title="รหัสสาเหตุ">
+                  <p className="text-12-5 text-mut">เลือกรหัสสาเหตุได้หลังพ้นสภาพ — เปิด Exit Interview นี้อีกครั้งในแท็บพ้นสภาพ</p>
+                </Card>
+              ) : (
               <Card title="รหัสสาเหตุ">
                 <ReasonCodes
                   id={id}
@@ -354,6 +369,7 @@ export function ExitInterviewDrawer({ drivercode, onClose }: { drivercode: strin
                   </div>
                 ) : null}
               </Card>
+              )}
               <Card title="เรื่องความปลอดภัย" icon={<ShieldAlert size={15} aria-hidden />} tone={form.safetyFlag ? "alert" : undefined}>
                 <CheckboxGroupField
                   id={`${id}-safety`}
@@ -384,7 +400,7 @@ export function ExitInterviewDrawer({ drivercode, onClose }: { drivercode: strin
                   <Ref k="ลูกค้า" v={d.customer} />
                   <Ref k="สถานที่ทำงาน" v={[d.plant, d.siteLabel].filter(Boolean).join(" · ")} />
                   <Ref k="วันเริ่มงาน" v={d.startDateISO ? formatThaiDate(d.startDateISO) : ""} />
-                  <Ref k="วันสุดท้าย" v={formatThaiDate(d.exitDateISO)} />
+                  <Ref k="วันสุดท้าย" v={preExit ? "ยังทำงานอยู่" : formatThaiDate(d.exitDateISO)} />
                   <Ref k="อายุงาน" v={d.tenureDays == null ? "" : `${d.tenureDays} วัน · ${d.tenureBand}`} />
                   {/* ช่องทางสรรหาระบบเติมจากใบสมัคร (`exit-interview/derive.ts`) · ST Zone / RC Mass เอาออกก่อน — ข้อมูล sync ไม่ได้ (Bew 25 พ.ย. 2569) */}
                   <Ref k="ช่องทางสรรหา" v={form.reference.channel} />
@@ -690,7 +706,9 @@ function Overview({
       value: noData ? "ไม่ต้องโทร" : form.wave2.completed ? "เสร็จแล้ว" : "ยังไม่เสร็จ",
       sub: form.wave2.dateISO
         ? `โทร ${formatThaiDate(form.wave2.dateISO)}`
-        : `กำหนดภายใน ${formatThaiDate(addDaysISO(exitDateISO, WAVE2_DUE_DAYS))}`,
+        : exitDateISO
+          ? `กำหนดภายใน ${formatThaiDate(addDaysISO(exitDateISO, WAVE2_DUE_DAYS))}`
+          : "โทรได้หลังพ้นสภาพ",
       ok: form.wave2.completed,
     },
   ];

@@ -32,6 +32,11 @@ test("Wave 1 เสร็จ — ก่อนวันที่ 30 / วัน�
   assert.equal(stageOf(iv({ w1: true }), exit, "2026-12-17"), "wave2_late");
 });
 
+test("สัมภาษณ์ก่อนพ้นสภาพ (ไม่มีวันออก) — Wave 1 เสร็จค้างที่ wave1 ไม่นับรอบ Wave 2", () => {
+  assert.equal(stageOf(iv({}), "", "2026-12-10"), "pending");
+  assert.equal(stageOf(iv({ w1: true }), "", "2027-06-01"), "wave1");
+});
+
 test("Wave 2 เสร็จ = done", () => {
   assert.equal(stageOf(iv({ w1: true, w2: true }), exit, "2026-12-20"), "done");
 });

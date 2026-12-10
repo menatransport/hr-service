@@ -216,9 +216,32 @@ export function ExitStageCell({ driver }: { driver: DriverListRecord }) {
   );
 }
 
-/** ปุ่มไอคอนในคอลัมน์ “จัดการ” — ขึ้นเฉพาะแถวที่ต้องสัมภาษณ์ (ลาออกแบบ `resign`) + มีสิทธิ์ */
+/**
+ * ปุ่มไอคอนในคอลัมน์ “จัดการ” — แถวที่ต้องสัมภาษณ์ (ลาออกแบบ `resign`) + มีสิทธิ์
+ * · คนที่ยังทำงานก็สัมภาษณ์ไว้ก่อนได้ (10 ธ.ค. 2569) — พ้นสภาพแล้วข้อมูลย้ายตามไปเอง · จุดเขียว = บันทึกไว้แล้ว
+ */
 export function ExitInterviewAction({ driver, className }: { driver: DriverListRecord; className: string }) {
   const { summary, open } = useContext(ExitInterviewContext);
+  if (driver.active) {
+    if (!summary) return null;
+    const pre = summary.get(driver.drivercode);
+    const preStage = pre && !pre.exitDateISO ? pre.stage : null;
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          open(driver.drivercode);
+        }}
+        title={`Exit Interview ก่อนพ้นสภาพ${preStage ? ` · ${STAGE_LABEL[preStage]}` : ""}`}
+        className={`relative ${className}`}
+      >
+        <MessagesSquare size={15} strokeWidth={1.9} aria-hidden />
+        {preStage ? <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" /> : null}
+        <span className="sr-only">Exit Interview ของ {driver.name}</span>
+      </button>
+    );
+  }
   const stage = stageOfRow(driver, summary);
   if (!stage) return null;
   const due = stage === "pending" || stage === "wave2_due" || stage === "wave2_late";

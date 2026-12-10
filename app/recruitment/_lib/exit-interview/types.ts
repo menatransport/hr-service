@@ -193,6 +193,8 @@ export function stageOf(
   if (iv.outcome === "N1" || iv.outcome === "N2") return "no_data";
   if (iv.wave2.completed) return "done";
   if (!iv.wave1.completed) return "pending";
+  /* สัมภาษณ์ก่อนพ้นสภาพ (ยังไม่มีวันออก) — Wave 2 ยังไม่เริ่มนับ */
+  if (!exitDateISO) return "wave1";
   if (todayISO < addDaysISO(exitDateISO, WAVE2_OPEN_DAYS)) return "wave1";
   return todayISO > addDaysISO(exitDateISO, WAVE2_DUE_DAYS) ? "wave2_late" : "wave2_due";
 }
