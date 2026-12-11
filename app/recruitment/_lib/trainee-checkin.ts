@@ -21,6 +21,20 @@ export interface GeoPoint {
   acc: number;
 }
 
+/**
+ * ลงเวลาโดยไม่มีตำแหน่ง (Bew 11 ธ.ค. 2569 — กดไม่อนุญาต GPS แล้วเบราว์เซอร์ไม่ถามซ้ำ ไม่ให้ติดอยู่หน้าเดิม)
+ * · `denied` = ไม่อนุญาต · `unavailable` = หาไม่เจอ/หมดเวลา · `unsupported` = เบราว์เซอร์ไม่มี GPS → RC เห็นธง
+ */
+export type GeoMissReason = "denied" | "unavailable" | "unsupported";
+export const GEO_MISS_REASONS: readonly GeoMissReason[] = ["denied", "unavailable", "unsupported"];
+export const GEO_MISS_LABEL: Record<GeoMissReason, string> = {
+  denied: "ไม่อนุญาต GPS",
+  unavailable: "หาตำแหน่งไม่เจอ",
+  unsupported: "เครื่องไม่รองรับ GPS",
+};
+/** ตำแหน่งที่ส่งตอนลงเวลา — ได้พิกัด หรือบอกว่าทำไมไม่ได้ */
+export type GeoStamp = GeoPoint | { miss: GeoMissReason };
+
 export type CheckinSource = "self" | "rc";
 export type DayState = "none" | "training" | "done";
 
@@ -43,6 +57,9 @@ export interface CheckinRecord {
   endAuto: boolean;
   startGeo: GeoPoint | null;
   endGeo: GeoPoint | null;
+  /** คนขับลงเวลาเองแต่ไม่มีตำแหน่ง = ธง */
+  startGeoMiss: GeoMissReason | null;
+  endGeoMiss: GeoMissReason | null;
   /** `/api/media/…` (ต้องล็อกอิน) · `null` = RC ลงแทน หรือรูปถูกลบตามรอบแล้ว */
   photoUrl: string | null;
   photoPurgedAt: string | null;
@@ -101,6 +118,14 @@ export function bangkokTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const t = Date.parse(iso);
   return Number.isNaN(t) ? "" : new Date(t + 7 * 3_600_000).toISOString().slice(11, 16);
+}
+
+/** พิกัด หรือ `{ miss }` ที่ถูกต้อง — อย่างอื่น = `null` */
+export function parseGeoStamp(v: unknown): { geo: GeoPoint } | { miss: GeoMissReason } | null {
+  const geo = parseGeo(v);
+  if (geo) return { geo };
+  const miss = ((v ?? {}) as { miss?: unknown }).miss;
+  return GEO_MISS_REASONS.includes(miss as GeoMissReason) ? { miss: miss as GeoMissReason } : null;
 }
 
 /** ตรวจพิกัดจากเครื่อง — ผิดรูป = `null` */

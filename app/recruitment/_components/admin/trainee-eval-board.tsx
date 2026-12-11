@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, MapPinOff } from "lucide-react";
 
 import type { TraineeBoardDriver } from "@/app/recruitment/_lib/drivers/trainee-board";
 import { isoOf, type TraineeRow } from "@/app/recruitment/_lib/drivers/trainees";
@@ -184,12 +184,15 @@ export function EvalColumnCell({
 /**
  * ชิปเวลาลงฝึกของวันอ้างอิง (Bew 7 ธ.ค. 2569 — คอลัมน์นี้ไม่ได้ใช้แค่ประเมินแล้ว ชิปจึงบอกเวลาแทน “ยังไม่ส่ง”)
  * · กำลังฝึก = จุดเต้น + เวลาเริ่ม · เสร็จ = เริ่ม–เสร็จ · ไม่ได้กดเสร็จ = เริ่ม–? · RC ลงแทน = ขอบประ
+ * · ไม่มีตำแหน่ง = หมุดขีดฆ่า
  */
 function StampChip({ record, today }: { record: CheckinRecord | undefined; today: string }) {
   if (!record) return <span className="px-0.5 text-10-5 leading-4 whitespace-nowrap text-mut/70">ยังไม่ลงเวลา</span>;
 
   const state = dayState(record, today);
   const start = bangkokTime(record.startAt);
+  /* ลงเวลาโดยไม่มี GPS (Bew 11 ธ.ค. 2569) = หมุดขีดฆ่าสีส้มท้ายชิป */
+  const noGeo = Boolean(record.startGeoMiss || record.endGeoMiss);
   const tone =
     state === "training"
       ? "bg-primary/10 text-primary"
@@ -210,6 +213,7 @@ function StampChip({ record, today }: { record: CheckinRecord | undefined; today
         </span>
       ) : null}
       {state === "training" ? start : `${start}–${record.endAt ? bangkokTime(record.endAt) : "?"}`}
+      {noGeo ? <MapPinOff size={10} strokeWidth={2.4} className="text-sla" aria-label="ไม่มีตำแหน่ง" /> : null}
     </span>
   );
 }

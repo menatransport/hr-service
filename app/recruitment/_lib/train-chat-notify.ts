@@ -10,7 +10,7 @@
 
 import { presignMedia } from "@/lib/s3";
 
-import { GPS_POOR_M, bangkokTime, mapsUrl, type GeoPoint } from "./trainee-checkin";
+import { GEO_MISS_LABEL, GPS_POOR_M, bangkokTime, mapsUrl, type GeoMissReason, type GeoPoint } from "./trainee-checkin";
 
 const APP_URL = "https://menahr-service.vercel.app";
 const TIMEOUT_MS = 5000;
@@ -29,7 +29,9 @@ export interface TrainStartNotice {
   trainingDay: number;
   date: string;
   startAt: string;
-  geo: GeoPoint;
+  /** `null` = ลงโดยไม่มีตำแหน่ง (`geoMiss` บอกเหตุ) */
+  geo: GeoPoint | null;
+  geoMiss: GeoMissReason | null;
   photoKey: string;
 }
 
@@ -56,11 +58,13 @@ const GREEN = { red: 0.05, green: 0.42, blue: 0.36, alpha: 1 };
 export function buildTrainStartCard(n: TrainStartNotice, photoUrl: string | null) {
   const who = n.nickname ? `${n.name} (${n.nickname})` : n.name;
   const time = `${bangkokTime(n.startAt)} น.`;
-  const map = mapsUrl(n.geo);
-  const poor = n.geo.acc > GPS_POOR_M;
-  const accuracy = poor
-    ? `<font color="#C2410C">แม่นยำ ±${n.geo.acc.toLocaleString("en-US")} ม. · ตำแหน่งอาจคลาดเคลื่อน</font>`
-    : `<font color="#0F7B5F">แม่นยำ ±${n.geo.acc.toLocaleString("en-US")} ม.</font>`;
+  const geo = n.geo;
+  const map = geo ? mapsUrl(geo) : null;
+  const accuracy = !geo
+    ? ""
+    : geo.acc > GPS_POOR_M
+      ? `<font color="#C2410C">แม่นยำ ±${geo.acc.toLocaleString("en-US")} ม. · ตำแหน่งอาจคลาดเคลื่อน</font>`
+      : `<font color="#0F7B5F">แม่นยำ ±${geo.acc.toLocaleString("en-US")} ม.</font>`;
   const candidates = `${APP_URL}/recruitment/admin/candidates${n.ref ? `?ref=${encodeURIComponent(n.ref)}` : ""}`;
 
   return {
@@ -90,15 +94,24 @@ export function buildTrainStartCard(n: TrainStartNotice, photoUrl: string | null
             {
               header: "ตำแหน่งตอนลงเวลา",
               widgets: [
-                {
-                  decoratedText: {
-                    startIcon: { knownIcon: "MAP_PIN" },
-                    topLabel: "พิกัด GPS",
-                    text: `<a href="${map}">${n.geo.lat.toFixed(6)}, ${n.geo.lng.toFixed(6)}</a>`,
-                    bottomLabel: accuracy,
-                    button: { text: "แผนที่", onClick: { openLink: { url: map } } },
-                  },
-                },
+                geo && map
+                  ? {
+                      decoratedText: {
+                        startIcon: { knownIcon: "MAP_PIN" },
+                        topLabel: "พิกัด GPS",
+                        text: `<a href="${map}">${geo.lat.toFixed(6)}, ${geo.lng.toFixed(6)}</a>`,
+                        bottomLabel: accuracy,
+                        button: { text: "แผนที่", onClick: { openLink: { url: map } } },
+                      },
+                    }
+                  : {
+                      decoratedText: {
+                        startIcon: { knownIcon: "MAP_PIN" },
+                        topLabel: "พิกัด GPS",
+                        text: `<font color="#C2410C"><b>ไม่มีตำแหน่ง</b> · ${GEO_MISS_LABEL[n.geoMiss ?? "unavailable"]}</font>`,
+                        bottomLabel: "คนขับลงเวลาโดยไม่มี GPS — RC ตรวจสอบ",
+                      },
+                    },
               ],
             },
             {
@@ -106,7 +119,7 @@ export function buildTrainStartCard(n: TrainStartNotice, photoUrl: string | null
                 {
                   buttonList: {
                     buttons: [
-                      { text: "เปิด Google Maps", color: GREEN, onClick: { openLink: { url: map } } },
+                      ...(map ? [{ text: "เปิด Google Maps", color: GREEN, onClick: { openLink: { url: map } } }] : []),
                       { text: "ดูในระบบ", onClick: { openLink: { url: candidates } } },
                     ],
                   },

@@ -1,16 +1,23 @@
-import type { GeoPoint } from "@/app/recruitment/_lib/trainee-checkin";
+import type { GeoMissReason, GeoPoint } from "@/app/recruitment/_lib/trainee-checkin";
 
 /**
  * กล้อง + GPS ของหน้าลงเวลาฝึกงาน (`train-portal.tsx`) — ฝั่งเบราว์เซอร์เท่านั้น
  */
 
-export class GeoError extends Error {}
+export class GeoError extends Error {
+  constructor(
+    message: string,
+    readonly reason: GeoMissReason,
+  ) {
+    super(message);
+  }
+}
 
 /** ตำแหน่งปัจจุบัน — ไม่ได้ภายใน 20 วินาที / ไม่อนุญาต = `GeoError` พร้อมข้อความที่บอกวิธีแก้ */
 export function currentGeo(): Promise<GeoPoint> {
   return new Promise((resolve, reject) => {
     if (!("geolocation" in navigator)) {
-      reject(new GeoError("เครื่องนี้ไม่รองรับ GPS — เปิดลิงก์ด้วย Chrome หรือ Safari"));
+      reject(new GeoError("เครื่องนี้ไม่รองรับ GPS — เปิดลิงก์ด้วย Chrome หรือ Safari", "unsupported"));
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -26,6 +33,7 @@ export function currentGeo(): Promise<GeoPoint> {
             err.code === err.PERMISSION_DENIED
               ? "ยังไม่อนุญาตตำแหน่ง — เปิด Location ของโทรศัพท์ และกด “อนุญาต” ให้เบราว์เซอร์"
               : "หาตำแหน่งไม่เจอ — ออกไปที่โล่งหรือเปิด Location แล้วลองใหม่",
+            err.code === err.PERMISSION_DENIED ? "denied" : "unavailable",
           ),
         ),
       { enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 },

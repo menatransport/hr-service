@@ -23,9 +23,10 @@ import {
   PHOTO_MAX_BYTES,
   PHOTO_RETENTION_DAYS,
   dayState,
-  parseGeo,
+  parseGeoStamp,
   type CheckinRecord,
   type CheckinSource,
+  type GeoMissReason,
   type GeoPoint,
   type TrainDay,
   type TrainPerson,
@@ -67,10 +68,12 @@ interface CheckinDoc {
   source: CheckinSource;
   startAt: string;
   startGeo?: GeoPoint;
+  startGeoMiss?: GeoMissReason;
   photoKey?: string;
   photoPurgedAt?: string;
   endAt?: string;
   endGeo?: GeoPoint;
+  endGeoMiss?: GeoMissReason;
   rc?: { by: string; at: string; note: string };
   meta?: { ip: string; userAgent: string };
 }
@@ -108,6 +111,8 @@ function toRecord(doc: CheckinDoc, today: string): CheckinRecord {
     endAuto: !doc.endAt && doc.date < today,
     startGeo: doc.startGeo ?? null,
     endGeo: doc.endGeo ?? null,
+    startGeoMiss: doc.startGeoMiss ?? null,
+    endGeoMiss: doc.endGeoMiss ?? null,
     photoUrl: doc.photoKey ? mediaUrl(doc.photoKey) : null,
     photoPurgedAt: doc.photoPurgedAt ?? null,
     rc: doc.rc ?? null,
@@ -319,11 +324,11 @@ export async function checkIn(
 ): Promise<{ startAt: string }> {
   const { session, record, trainingDates } = await mustResolve(token);
   const photo = form?.get("photo");
-  const geo = parseGeo({ lat: form?.get("lat"), lng: form?.get("lng"), acc: form?.get("acc") });
+  const stamp = parseGeoStamp({ lat: form?.get("lat"), lng: form?.get("lng"), acc: form?.get("acc"), miss: form?.get("miss") });
   if (!(photo instanceof File) || !photo.size) throw new RecruitmentError("ถ่ายรูปก่อนเริ่มฝึก");
   if (!PHOTO_TYPES.includes(photo.type)) throw new RecruitmentError("รูปต้องเป็น JPG / PNG / WebP");
   if (photo.size > PHOTO_MAX_BYTES) throw new RecruitmentError("รูปใหญ่เกินไป — ถ่ายใหม่อีกครั้ง");
-  if (!geo) throw new RecruitmentError("ยังไม่ได้ตำแหน่ง GPS — เปิดตำแหน่งแล้วลองใหม่");
+  if (!stamp) throw new RecruitmentError("ยังไม่ได้ตำแหน่ง GPS — เปิดตำแหน่งแล้วลองใหม่");
   await takeRate(session._id);
 
   const date = todayInBangkok();
@@ -342,7 +347,7 @@ export async function checkIn(
       date,
       source: "self",
       startAt,
-      startGeo: geo,
+      ...("geo" in stamp ? { startGeo: stamp.geo } : { startGeoMiss: stamp.miss }),
       photoKey,
       meta,
     });
@@ -368,7 +373,8 @@ export async function checkIn(
       trainingDay: dayNumber(trainingDates, date),
       date,
       startAt,
-      geo,
+      geo: "geo" in stamp ? stamp.geo : null,
+      geoMiss: "miss" in stamp ? stamp.miss : null,
       photoKey,
     });
   });
@@ -377,13 +383,13 @@ export async function checkIn(
 
 export async function finishDay(token: string | null, input: unknown): Promise<{ endAt: string }> {
   const { session } = await mustResolve(token);
-  const geo = parseGeo(input);
-  if (!geo) throw new RecruitmentError("ยังไม่ได้ตำแหน่ง GPS — เปิดตำแหน่งแล้วลองใหม่");
+  const stamp = parseGeoStamp(input);
+  if (!stamp) throw new RecruitmentError("ยังไม่ได้ตำแหน่ง GPS — เปิดตำแหน่งแล้วลองใหม่");
   await takeRate(session._id);
   const endAt = new Date().toISOString();
   const res = await (await checkins()).updateOne(
     { _id: checkinId(session.requisitionId, todayInBangkok()), applicationId: session.applicationId, endAt: { $exists: false } },
-    { $set: { endAt, endGeo: geo } },
+    { $set: { endAt, ...("geo" in stamp ? { endGeo: stamp.geo } : { endGeoMiss: stamp.miss }) } },
   );
   if (!res.matchedCount) throw new RecruitmentError("ยังไม่ได้เริ่มฝึกวันนี้ หรือกดฝึกเสร็จไปแล้ว");
   return { endAt };
@@ -456,7 +462,7 @@ export async function rcCheckin(id: string, input: unknown, actor: HrActor): Pro
         ...(end ? { endAt: at(end) } : {}),
         rc,
       },
-      ...(end ? {} : { $unset: { endAt: "", endGeo: "" } }),
+      ...(end ? {} : { $unset: { endAt: "", endGeo: "", endGeoMiss: "" } }),
     },
     { upsert: true, returnDocument: "after", projection: { meta: 0 } },
   );

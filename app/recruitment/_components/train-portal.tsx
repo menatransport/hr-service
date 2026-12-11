@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Camera, CheckCircle2, ChevronRight, Loader2, MapPinCheck, MapPinOff, PenLine, RotateCcw, Search, Square } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, ChevronRight, Loader2, MapPinCheck, PenLine, RotateCcw, Search, Square } from "lucide-react";
 
 import { EvalQuestions } from "@/app/recruitment/_components/eval-form";
 import { LightTheme } from "@/app/recruitment/_components/light-theme";
@@ -13,6 +13,7 @@ import {
   SESSION_STORAGE_KEY,
   bangkokTime,
   type GeoPoint,
+  type GeoStamp,
   type TrainDay,
   type TrainPerson,
   type TrainPortalData,
@@ -97,7 +98,7 @@ type View =
   | { kind: "verify"; person: TrainPerson }
   | { kind: "home" }
   /** `finish` = มาจากปุ่มฝึกเสร็จ — ยังไม่ลงเวลาออก จะลงตอนกดส่งแบบประเมิน */
-  | { kind: "eval"; date: string; finish?: GeoPoint };
+  | { kind: "eval"; date: string; finish?: GeoStamp };
 
 export function TrainPortal({ preselect }: { preselect: string }) {
   const [view, setView] = useState<View>({ kind: "boot" });
@@ -412,7 +413,7 @@ function Home({
   data: TrainPortalData;
   act: Act;
   reload: () => Promise<boolean>;
-  onEval: (date: string, finish?: GeoPoint) => void;
+  onEval: (date: string, finish?: GeoStamp) => void;
   onNotMe: () => void;
 }) {
   const today = data.days.find((d) => d.date === data.today);
@@ -503,23 +504,23 @@ function TodayCard({
   day: TrainDay | undefined;
   act: Act;
   reload: () => Promise<boolean>;
-  onEval: (date: string, finish?: GeoPoint) => void;
+  onEval: (date: string, finish?: GeoStamp) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const geoRef = useRef<Promise<GeoPoint> | null>(null);
   const [shot, setShot] = useState<{ file: File; url: string } | null>(null);
   const [geo, setGeo] = useState<GeoPoint | null>(null);
-  const [geoError, setGeoError] = useState("");
+  const [geoError, setGeoError] = useState<GeoError | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => () => (shot ? URL.revokeObjectURL(shot.url) : undefined), [shot]);
 
   function locate() {
     setGeo(null);
-    setGeoError("");
+    setGeoError(null);
     const p = currentGeo();
     geoRef.current = p;
-    p.then(setGeo, (err) => setGeoError(err instanceof GeoError ? err.message : "หาตำแหน่งไม่สำเร็จ"));
+    p.then(setGeo, (err) => setGeoError(err instanceof GeoError ? err : new GeoError("หาตำแหน่งไม่สำเร็จ", "unavailable")));
   }
 
   /* กดปุ่มเดียว = เปิดกล้องทันที (ต้องอยู่ในจังหวะแตะ ไม่งั้น iOS ไม่ยอมเปิด) + เริ่มหา GPS ไปพร้อมกัน */
@@ -535,13 +536,16 @@ function TodayCard({
   }
 
   async function confirmStart() {
-    if (!shot || !geo) return;
+    if (!shot || !(geo || geoError)) return;
     setBusy(true);
     const form = new FormData();
     form.set("photo", shot.file);
-    form.set("lat", String(geo.lat));
-    form.set("lng", String(geo.lng));
-    form.set("acc", String(geo.acc));
+    /* ไม่มีตำแหน่ง = ยังลงเวลาได้ แต่ RC เห็นธง (Bew 11 ธ.ค. 2569) */
+    if (geo) {
+      form.set("lat", String(geo.lat));
+      form.set("lng", String(geo.lng));
+      form.set("acc", String(geo.acc));
+    } else if (geoError) form.set("miss", geoError.reason);
     const out = await act(() => call("/checkin", { form }), "เริ่มฝึกไม่สำเร็จ");
     if (out) {
       setShot(null);
@@ -557,7 +561,9 @@ function TodayCard({
     try {
       onEval(data.today, await currentGeo());
     } catch (err) {
-      toastError("ยังไม่ได้ตำแหน่ง", err instanceof Error ? err.message : undefined);
+      /* หาตำแหน่งไม่ได้ = ไปประเมินต่อ ลงเวลาออกแบบไม่มีตำแหน่ง (RC เห็นธง) */
+      if (err instanceof GeoError) onEval(data.today, { miss: err.reason });
+      else toastError("ยังไม่ได้ตำแหน่ง", err instanceof Error ? err.message : undefined);
     }
     setBusy(false);
   }
@@ -585,25 +591,26 @@ function TodayCard({
         />
         {shot ? (
           <>
-            {/* รูปเต็มกรอบ (Bew 7 ธ.ค. 2569) · GPS เหลือแค่ไอคอนบนรูป — ได้แล้ว = หมุดเขียวมีเครื่องหมายถูก */}
+            {/* รูปเต็มกรอบ (Bew 7 ธ.ค. 2569) · GPS เหลือแค่ไอคอนบนรูป — ได้แล้ว = หมุดเขียวมีเครื่องหมายถูก · หาไม่ได้ = ไม่ขึ้นอะไร */}
             <figure className="relative w-full overflow-hidden rounded-box bg-base-200 shadow-[0_12px_32px_-16px] shadow-ink/40">
               {/* eslint-disable-next-line @next/next/no-img-element -- blob: ในเครื่อง */}
               <img src={shot.url} alt="เซลฟี่" className="aspect-[3/4] w-full object-cover" />
-              <span
-                role="status"
-                aria-label={geo ? "ได้ตำแหน่งแล้ว" : geoError ? "ยังไม่ได้ตำแหน่ง" : "กำลังหาตำแหน่ง"}
-                className={`absolute top-3 right-3 flex size-10 items-center justify-center rounded-full shadow-md backdrop-blur ${
-                  geo ? "bg-success text-white" : geoError ? "bg-alert text-white" : "bg-base-100/85 text-mut"
-                }`}
-              >
-                {geo ? (
-                  <MapPinCheck size={20} strokeWidth={2.2} aria-hidden />
-                ) : geoError ? (
-                  <MapPinOff size={20} strokeWidth={2.2} aria-hidden />
-                ) : (
-                  <Loader2 size={18} className="animate-spin" aria-hidden />
-                )}
-              </span>
+              {/* หา GPS ไม่ได้ = เงียบ ไม่บอกคนขับ — RC เห็นธงฝั่งเดียว (Bew 11 ธ.ค. 2569) */}
+              {geoError ? null : (
+                <span
+                  role="status"
+                  aria-label={geo ? "ได้ตำแหน่งแล้ว" : "กำลังหาตำแหน่ง"}
+                  className={`absolute top-3 right-3 flex size-10 items-center justify-center rounded-full shadow-md backdrop-blur ${
+                    geo ? "bg-success text-white" : "bg-base-100/85 text-mut"
+                  }`}
+                >
+                  {geo ? (
+                    <MapPinCheck size={20} strokeWidth={2.2} aria-hidden />
+                  ) : (
+                    <Loader2 size={18} className="animate-spin" aria-hidden />
+                  )}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={startCapture}
@@ -613,18 +620,10 @@ function TodayCard({
                 ถ่ายใหม่
               </button>
             </figure>
-            {geoError ? (
-              <div className="flex flex-col items-center gap-2">
-                <p className="text-13 text-alert">{geoError}</p>
-                <button type="button" onClick={locate} className="btn-sec px-4 py-2 text-13">
-                  ลองหาตำแหน่งอีกครั้ง
-                </button>
-              </div>
-            ) : null}
             <button
               type="button"
               onClick={confirmStart}
-              disabled={!geo || busy}
+              disabled={!(geo || geoError) || busy}
               className="btn-pri flex h-12 w-full items-center justify-center gap-2 text-15 font-semibold disabled:opacity-50"
             >
               {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : null}
@@ -716,7 +715,7 @@ function EvalDay({
 }: {
   data: TrainPortalData;
   date: string;
-  finish?: GeoPoint;
+  finish?: GeoStamp;
   act: Act;
   onBack: () => void;
   onSaved: () => Promise<void>;

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Clock, MapPin, Phone, RotateCcw, Trash2 } from "lucide-react";
+import { Check, Clock, MapPin, MapPinOff, Phone, RotateCcw, Trash2 } from "lucide-react";
 
 import { TextField, TextareaField } from "@/components/ui/field";
 import { ModalShell } from "@/components/ui/modal-shell";
@@ -20,7 +20,7 @@ import {
   type EvalLevel,
   type EvalRecord,
 } from "@/app/recruitment/_lib/trainee-eval";
-import { bangkokTime, mapsUrl, type CheckinRecord, type GeoPoint } from "@/app/recruitment/_lib/trainee-checkin";
+import { GEO_MISS_LABEL, bangkokTime, mapsUrl, type CheckinRecord, type GeoMissReason, type GeoPoint } from "@/app/recruitment/_lib/trainee-checkin";
 import { evalReqOf, flagOf, markOf, type EvalBoardData } from "./trainee-eval-board";
 
 /** ไฮไลต์คำตอบที่เป็นปัญหา (Bew 1 ธ.ค. 2569) — พื้นแถวจาง + ตัวหนังสือสีระดับ + ชิป */
@@ -279,7 +279,15 @@ export function TraineeEvalDrawer({
 
 /* ------------------------------------------------------------ การลงเวลา */
 
-function GeoLink({ label, geo }: { label: string; geo: GeoPoint | null }) {
+function GeoLink({ label, geo, miss }: { label: string; geo: GeoPoint | null; miss: GeoMissReason | null }) {
+  if (!geo && miss) {
+    return (
+      <span className="flex items-center gap-1 text-12-5 font-medium text-sla">
+        <MapPinOff size={13} aria-hidden />
+        {label} · ไม่มีตำแหน่ง ({GEO_MISS_LABEL[miss]})
+      </span>
+    );
+  }
   if (!geo) return null;
   return (
     <a
@@ -418,8 +426,8 @@ function CheckinPanel({
           {bangkokTime(record.startAt)} – {endText}
         </p>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
-          <GeoLink label="เริ่ม" geo={record.startGeo} />
-          <GeoLink label="เสร็จ" geo={record.endGeo} />
+          <GeoLink label="เริ่ม" geo={record.startGeo} miss={record.startGeoMiss} />
+          <GeoLink label="เสร็จ" geo={record.endGeo} miss={record.endGeoMiss} />
         </div>
         {record.rc ? (
           <p className="text-12 text-mut">
