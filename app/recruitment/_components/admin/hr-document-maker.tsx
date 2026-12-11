@@ -376,6 +376,12 @@ export function HrDocumentMaker({
       if (out.status !== "done") return;
     }
 
+    /* รูปเอกสารแนบท้ายรายงานต้องโหลดครบก่อน ไม่งั้น PDF ได้แผ่นเปล่า */
+    if (doc.id === "profile") {
+      setPrinting(true);
+      await imagesReady();
+      setPrinting(false);
+    }
     printAs(`${application.ref} ${personName(fill)} - ${doc.label}`);
   }
 
@@ -970,6 +976,13 @@ function RequisitionCard({ rq, synced }: { rq: Requisition; synced: boolean }) {
       </dl>
     </div>
   );
+}
+
+/** รอรูปบนกระดาษ (`[data-print-area]`) โหลดเสร็จ — รูปเสีย/ช้าเกิน 15 วิ ก็ไปต่อ */
+async function imagesReady() {
+  const imgs = Array.from(document.querySelectorAll<HTMLImageElement>("[data-print-area] img"));
+  const loaded = Promise.all(imgs.map((img) => img.decode().catch(() => undefined)));
+  await Promise.race([loaded, new Promise((r) => setTimeout(r, 15_000))]);
 }
 
 /**
