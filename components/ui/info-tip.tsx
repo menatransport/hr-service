@@ -19,10 +19,13 @@ import { useOverlayCount } from "@/components/ui/field";
  */
 export function InfoTip({
   label,
+  onDark,
   children,
 }: {
   /** อ่านให้ screen reader — บอกว่าเป็นคำอธิบายของอะไร */
   label: string;
+  /** วางบนแถบสีเข้ม (หัวช่องแดชบอร์ด) — ไอคอนขาว */
+  onDark?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -38,7 +41,9 @@ export function InfoTip({
         aria-label={label}
         onPointerEnter={onHover(true)}
         onPointerLeave={onHover(false)}
-        className="-m-2 flex size-9 flex-none items-center justify-center rounded-full text-primary/75 transition-colors hover:text-primary data-[state=open]:text-primary"
+        className={`-m-2 flex size-9 flex-none cursor-pointer items-center justify-center rounded-full transition-colors ${
+          onDark ? "text-white/75 hover:text-white data-[state=open]:text-white" : "text-primary/75 hover:text-primary data-[state=open]:text-primary"
+        }`}
       >
         <Info size={15} strokeWidth={1.8} aria-hidden />
       </Popover.Trigger>

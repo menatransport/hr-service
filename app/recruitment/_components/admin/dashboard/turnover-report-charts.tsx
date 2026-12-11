@@ -218,22 +218,31 @@ function Spark({ values, color }: { values: Num[]; color: string }) {
   );
 }
 
-/** การ์ดให้เลือก — ตัวที่เลือกขอบ/ตัวเลขส้ม (การ์ด “รวม” เป็นฟ้า) */
-function PickCards({ items, value, onPick }: { items: { name: string; value: string; spark?: Num[] }[]; value: string; onPick: (name: string) => void }) {
+/** การ์ดให้เลือก — ตัวที่เลือกขอบ/ตัวเลขส้ม (การ์ด “รวม” เป็นฟ้า) · Shift+คลิก = เลือกหลายประเภท (`value` ว่าง = รวม) */
+function PickCards({
+  items,
+  value,
+  onPick,
+}: {
+  items: { name: string; value: string; spark?: Num[] }[];
+  value: string[];
+  onPick: (name: string, multi: boolean) => void;
+}) {
+  const isOn = (name: string) => (name === TOTAL ? value.length === 0 : value.includes(name));
+  const tip = (name: string) => (name === TOTAL ? "ทุกฟลีท" : `${name} · Shift+คลิก เพื่อเลือกหลายประเภท`);
   if (useCompact())
     return (
-      <div role="radiogroup" aria-label="เลือกประเภทรถ" className="mb-2 grid gap-1" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
+      <div role="group" aria-label="เลือกประเภทรถ" className="mb-2 grid gap-1 select-none" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
         {items.map((it) => {
-          const on = it.name === value;
+          const on = isOn(it.name);
           const total = it.name === TOTAL;
           return (
             <button
               key={it.name}
               type="button"
-              role="radio"
-              aria-checked={on}
-              title={total ? "รวมทุกประเภท" : it.name}
-              onClick={() => onPick(it.name)}
+              aria-pressed={on}
+              title={tip(it.name)}
+              onClick={(e) => onPick(it.name, e.shiftKey || e.ctrlKey || e.metaKey)}
               className={`flex min-w-0 cursor-pointer flex-col rounded-md border px-1.5 py-1 text-left transition-colors ${
                 on
                   ? total
@@ -242,7 +251,7 @@ function PickCards({ items, value, onPick }: { items: { name: string; value: str
                   : "border-(--dash-ring) hover:border-(--dash-axis) hover:bg-(--dash-hover)"
               }`}
             >
-              <span className={`truncate text-10-5 ${total ? "font-semibold text-(--dash-ink)" : "text-(--dash-mut)"}`}>{total ? "รวม" : it.name}</span>
+              <span className={`truncate text-10-5 ${total ? "font-semibold text-(--dash-ink)" : "text-(--dash-mut)"}`}>{total ? "ทุกฟลีท" : it.name}</span>
               <span className={`text-13 leading-tight font-semibold tabular-nums ${on ? (total ? "text-(--s1)" : "text-(--s2)") : "text-(--dash-ink)"}`}>
                 {it.value}
               </span>
@@ -252,17 +261,17 @@ function PickCards({ items, value, onPick }: { items: { name: string; value: str
       </div>
     );
   return (
-    <div role="radiogroup" aria-label="เลือกประเภทรถ" className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+    <div role="group" aria-label="เลือกประเภทรถ" className="mb-4 grid grid-cols-2 gap-2 select-none sm:grid-cols-4 xl:grid-cols-7">
       {items.map((it) => {
-        const on = it.name === value;
+        const on = isOn(it.name);
         const total = it.name === TOTAL;
         return (
           <button
             key={it.name}
             type="button"
-            role="radio"
-            aria-checked={on}
-            onClick={() => onPick(it.name)}
+            aria-pressed={on}
+            title={tip(it.name)}
+            onClick={(e) => onPick(it.name, e.shiftKey || e.ctrlKey || e.metaKey)}
             className={`flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-colors ${
               on
                 ? total
@@ -271,7 +280,7 @@ function PickCards({ items, value, onPick }: { items: { name: string; value: str
                 : "border-(--dash-ring) hover:border-(--dash-axis) hover:bg-(--dash-hover)"
             }`}
           >
-            <span className={`truncate text-12 ${total ? "font-semibold text-(--dash-ink)" : "text-(--dash-ink-2)"}`}>{total ? "รวมทุกประเภท" : it.name}</span>
+            <span className={`truncate text-12 ${total ? "font-semibold text-(--dash-ink)" : "text-(--dash-ink-2)"}`}>{total ? "ทุกฟลีท" : it.name}</span>
             <span className="flex items-end justify-between gap-2">
               <span className={`text-20 leading-none font-semibold tabular-nums ${on ? (total ? "text-(--s1)" : "text-(--s2)") : "text-(--dash-ink)"}`}>
                 {it.value}
@@ -403,20 +412,28 @@ export function TypeTrendChart({
   );
   const types = rows.map((r, i) => ({ ...r, sum: summary[i], i })).filter((r) => r.name !== TOTAL);
   const ranked = types.filter((r) => r.sum != null).sort((a, b) => (metric === "turnover" ? b.sum! - a.sum! : a.sum! - b.sum!));
-  const [pick, setPick] = useState(ranked[0]?.name ?? TOTAL);
+  /** ประเภทที่เลือก (ว่าง = ดูรวม) — คลิก = เลือกตัวเดียว · Shift/Ctrl+คลิก = เพิ่ม/เอาออก */
+  const [picks, setPicks] = useState<string[]>(ranked[0] ? [ranked[0].name] : []);
+  const onPick = (name: string, multi: boolean) => {
+    if (name === TOTAL) return setPicks([]);
+    if (!multi) return setPicks([name]);
+    setPicks((p) => (p.includes(name) ? p.filter((x) => x !== name) : [...p, name]));
+  };
   const total = rows[ti];
-  const sel = rows.find((r) => r.name === pick) ?? total;
-  const focus = sel.name !== TOTAL;
+  const sels = picks.map((n) => types.find((t) => t.name === n)).filter((t): t is (typeof types)[number] => t != null);
+  const focus = sels.length > 0;
+  const single = sels.length === 1 ? sels[0] : null;
+  /** ตัวแรกส้มเต็ม ตัวถัดไปส้มอ่อนลง — ยังอยู่ในกติกาสองสี */
+  const selColor = (j: number) => (j === 0 ? ORANGE : shade(ORANGE, Math.max(35, 100 - j * 20)));
 
   if (!closed) return <Empty>ยังไม่มีเดือนที่ปิดในปีนี้ — % รายเดือนเริ่มแสดงเมื่อปิดเดือนมกราคม</Empty>;
 
   const data = TR_MONTHS.slice(0, closed).map((m, mi) => ({
     name: m,
     total: total.months[mi],
-    sel: focus ? sel.months[mi] : null,
     ...Object.fromEntries(types.map((t) => [`k${t.i}`, t.months[mi]])),
   }));
-  const vals = data.flatMap((d) => [d.total, d.sel, ...types.map((t) => d[`k${t.i}` as keyof typeof d] as Num)]).filter((v): v is number => v != null);
+  const vals = data.flatMap((d) => [d.total, ...types.map((t) => d[`k${t.i}` as keyof typeof d] as Num)]).filter((v): v is number => v != null);
   const lo = vals.length ? Math.min(...vals) : 0;
   const domain: [number, number] | [number, "auto"] = metric === "retention" ? [Math.max(0, Math.floor(lo * 10) / 10), 1] : [0, "auto"];
   const peak = data.reduce<{ name: string; v: number } | null>(
@@ -457,8 +474,8 @@ export function TypeTrendChart({
       legend={
         <Key
           items={[
-            { label: "รวมทุกประเภท", color: BLUE, line: true },
-            ...(focus ? [{ label: sel.name, color: ORANGE, line: true }] : []),
+            { label: "ทุกฟลีท", color: BLUE, line: true },
+            ...sels.map((s, j) => ({ label: s.name, color: selColor(j), line: true })),
             { label: "ประเภทอื่น", color: GHOST, line: true, thin: true },
           ]}
         />
@@ -473,8 +490,8 @@ export function TypeTrendChart({
               spark: r.months.slice(0, closed),
             };
           })}
-          value={sel.name}
-          onPick={setPick}
+          value={picks}
+          onPick={onPick}
         />
       }
       main={
@@ -496,33 +513,28 @@ export function TypeTrendChart({
                   if (!p.active) return null;
                   const r = rowOf(p);
                   const t = num(r.total);
-                  const s = num(r.sel);
+                  const s = single ? num(r[`k${single.i}`]) : null;
                   return (
                     <Tip
                       title={String(p.label ?? "")}
                       rows={[
-                        ...(focus
-                          ? [
-                              {
-                                label: sel.name,
-                                value: s == null ? "-" : pct1(s),
-                                color: ORANGE,
-                              },
-                            ]
-                          : []),
+                        ...sels.map((x, j) => {
+                          const v = num(r[`k${x.i}`]);
+                          return { label: x.name, value: v == null ? "-" : pct1(v), color: selColor(j) };
+                        }),
                         {
-                          label: "รวมทุกประเภท",
+                          label: "ทุกฟลีท",
                           value: t == null ? "-" : pct1(t),
                           color: BLUE,
                         },
                       ]}
-                      foot={focus && s != null && t != null ? `${s >= t ? "สูงกว่า" : "ต่ำกว่า"}ภาพรวม ${trNum(Math.abs(s - t) * 100, 1)} จุด` : undefined}
+                      foot={s != null && t != null ? `${s >= t ? "สูงกว่า" : "ต่ำกว่า"}ภาพรวม ${trNum(Math.abs(s - t) * 100, 1)} จุด` : undefined}
                     />
                   );
                 }}
               />
               {types
-                .filter((t) => t.name !== sel.name)
+                .filter((t) => !picks.includes(t.name))
                 .map((t) => (
                   <Line
                     key={t.i}
@@ -547,23 +559,24 @@ export function TypeTrendChart({
               >
                 {focus ? null : <LabelList dataKey="total" position="top" offset={8} formatter={labelPct1} className="fill-(--s1) text-11 font-semibold" />}
               </Area>
-              {focus ? (
+              {sels.map((x, j) => (
                 <Line
-                  dataKey="sel"
+                  key={x.i}
+                  dataKey={`k${x.i}`}
                   type="linear"
-                  stroke={ORANGE}
+                  stroke={selColor(j)}
                   strokeWidth={2.75}
-                  dot={{ r: 3.5, strokeWidth: 0, fill: ORANGE }}
+                  dot={{ r: 3.5, strokeWidth: 0, fill: selColor(j) }}
                   activeDot={{ r: 5.5 }}
                   isAnimationActive={false}
                 >
-                  <LabelList dataKey="sel" position="top" offset={8} formatter={labelPct0} className="fill-(--s2) text-11 font-semibold" />
+                  {single ? <LabelList dataKey={`k${x.i}`} position="top" offset={8} formatter={labelPct0} className="fill-(--s2) text-11 font-semibold" /> : null}
                 </Line>
-              ) : null}
+              ))}
             </ComposedChart>
           </ChartFrame>
           <Foot>
-            กดการ์ดด้านบนเพื่อเทียบประเภทรถกับภาพรวม · ตัวเลขบนการ์ด = {metric === "turnover" ? "Turnover Rate สะสม" : "Retention YTD"}
+            กดการ์ดด้านบนเพื่อเทียบประเภทรถกับภาพรวม (Shift+คลิก = เลือกหลายประเภท) · ตัวเลขบนการ์ด = {metric === "turnover" ? "Turnover Rate สะสม" : "Retention YTD"}
           </Foot>
         </>
       }
@@ -948,7 +961,7 @@ function Matrix({
                   scope="row"
                   className={`pr-2 text-left whitespace-nowrap ${pad} ${isTotal ? "font-semibold text-(--dash-ink)" : "font-normal text-(--dash-ink-2)"}`}
                 >
-                  {isTotal ? "รวมทุกประเภท" : r.name}
+                  {isTotal ? "ทุกฟลีท" : r.name}
                 </th>
                 <td className={`pr-2 text-right ${pad} ${isTotal ? "font-semibold text-(--dash-ink)" : "text-(--dash-mut)"}`}>{trNum(r.total)}</td>
                 {r.values.map((v, ci) => {
@@ -956,7 +969,7 @@ function Matrix({
                   return (
                     <td key={ci} className={pad}>
                       <span
-                        title={`${isTotal ? "รวมทุกประเภท" : r.name} · ${cols[ci].top}${cols[ci].sub ? ` ${cols[ci].sub}` : ""}: ${v ? pct1(v) : "-"}`}
+                        title={`${isTotal ? "ทุกฟลีท" : r.name} · ${cols[ci].top}${cols[ci].sub ? ` ${cols[ci].sub}` : ""}: ${v ? pct1(v) : "-"}`}
                         className={`grid ${compact ? "h-6" : "h-8"} place-items-center rounded-md ${isTotal ? "font-bold ring-1 ring-(--dash-axis) ring-inset" : "font-medium"}`}
                         style={{
                           background: v ? `color-mix(in oklab, ${cols[ci].hue} ${Math.round(12 + t * 88)}%, var(--dash-surface))` : "var(--dash-sunken)",

@@ -4,6 +4,7 @@ import { Fragment, createContext, useContext, useMemo, useState, type CSSPropert
 import { BarChart3, Maximize2, RotateCcw, Table2 } from "lucide-react";
 
 import { DashMultiFilter } from "@/components/dashboard/card";
+import { InfoTip } from "@/components/ui/info-tip";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { RECRUIT_SITES } from "@/app/recruitment/_lib/sites";
 import { TO_GROUPS, type ToBoard, type TrFilterDriver } from "@/app/recruitment/_lib/dashboard/turnover-shared";
@@ -216,6 +217,13 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
               >
                 TURNOVER REPORT
               </h2>
+              <InfoTip label="ตัวเลขในรายงานคิดจากอะไร" onDark>
+                <Explain
+                  what="ข้อมูลจากทะเบียน พจส. ทั้งคนที่ยังอยู่และพ้นสภาพแล้ว"
+                  calc="Turnover = ลาออก ÷ พนักงานเฉลี่ย (ต้น + ปลายเดือน) ÷ 2 · Retention = คนที่ยังอยู่ ÷ คนในกลุ่ม"
+                  note={`New Joiner = เข้างานในปี ${be} · Existing = มีอยู่ ณ 31 ธ.ค. ${be - 1} · ลาออกไม่นับย้ายไปรถร่วม/พจส. · % คิดเฉพาะเดือนที่ปิดแล้ว จำนวนคนนับถึงวันนี้ · กด ⓘ ที่แต่ละช่องเพื่อดูสูตรของช่องนั้น`}
+                />
+              </InfoTip>
               <Seg label="ปีของรายงาน" value={String(year)} options={yearOptions} onChange={changeYear} onDark />
               <span className="text-11-5 text-white/70">{past ? `ทั้งปี ${be}` : `% รายเดือนถึง ${last ? `${last} ${yy}` : "-"}`}</span>
               <span className="flex flex-wrap items-center gap-1.5">
@@ -393,6 +401,22 @@ function KpiGroup({ tone, cols, items }: { tone: Tone; cols: string; items: { la
 
 /* ------------------------------------------------------------------ ชิ้นตาราง */
 
+/** เนื้อหา ⓘ — “คืออะไร” + สูตรเป็นภาษาคน (+ ตัวอย่าง/หมายเหตุ) */
+function Explain({ what, calc, eg, note }: { what: ReactNode; calc?: ReactNode; eg?: ReactNode; note?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p>{what}</p>
+      {calc ? (
+        <p>
+          <span className="font-semibold">คำนวณจาก</span> {calc}
+        </p>
+      ) : null}
+      {eg ? <p className="opacity-80">เช่น {eg}</p> : null}
+      {note ? <p className="opacity-80">{note}</p> : null}
+    </div>
+  );
+}
+
 function XlTable({
   no,
   title,
@@ -403,10 +427,13 @@ function XlTable({
   chart,
   wide,
   extra,
+  info,
   children,
 }: {
   no: string;
   title: string;
+  /** ⓘ ข้างชื่อช่อง — อธิบายสั้น ๆ ว่าตัวเลข/% คิดจากอะไร (`<Explain>`) */
+  info?: ReactNode;
   tone?: Tone;
   source?: "system" | "file";
   /** ป้ายเหนือคอลัมน์รายเดือน (เช่น “%Turn Over รายเดือน”) */
@@ -444,7 +471,7 @@ function XlTable({
       className={`${span} flex min-w-0 flex-col overflow-hidden rounded-xl border border-(--dash-ring) bg-(--dash-surface) shadow-(--dash-shadow)`}
     >
       <div className="flex items-center gap-2 px-2.5 py-1.5 text-white" style={{ background: TONE[tone] }}>
-        <h4 className="min-w-0 flex-1 truncate text-12-5 font-bold">
+        <h4 className="min-w-0 truncate text-12-5 font-bold">
           <button
             type="button"
             onClick={() => setFocus(view)}
@@ -454,6 +481,12 @@ function XlTable({
             <span className="tabular-nums opacity-80">{no}</span> {title}
           </button>
         </h4>
+        {info ? (
+          <InfoTip label={`${no} ${title} คิดจากอะไร`} onDark>
+            {info}
+          </InfoTip>
+        ) : null}
+        <span className="flex-1" />
         {monthsLabel && view === "table" ? <span className="hidden text-11-5 font-semibold text-white/85 lg:inline">{monthsLabel}</span> : null}
         {extra}
         {sourceBadge}
@@ -497,6 +530,7 @@ function XlTable({
               <div className="overflow-hidden rounded-xl border border-(--dash-ring) bg-(--dash-surface)">{table}</div>
             )}
             {note ? <p className="text-12 text-(--dash-mut)">{note}</p> : null}
+            {info ? <div className="rounded-lg bg-(--dash-sunken) px-3 py-2 text-12 text-(--dash-ink-2) ring-1 ring-(--dash-ring) ring-inset">{info}</div> : null}
           </div>
         </ModalShell>
       ) : null}
@@ -582,7 +616,20 @@ function RateTable({
   chart?: ReactNode;
 }) {
   return (
-    <XlTable no={no} title={title} monthsLabel="%Turn Over รายเดือน" chart={chart}>
+    <XlTable
+      no={no}
+      title={title}
+      monthsLabel="%Turn Over รายเดือน"
+      chart={chart}
+      info={
+        <Explain
+          what="% พนักงานที่ลาออก เทียบกับจำนวนพนักงานที่มี"
+          calc="ลาออกในเดือน ÷ พนักงานเฉลี่ย (ต้นเดือน + ปลายเดือน) ÷ 2"
+          eg="ต้นเดือน 100 ปลายเดือน 96 ลาออก 6 คน → 6 ÷ 98 = 6.1%"
+          note="สะสม = ลาออกทั้งปี ÷ พนักงานเฉลี่ยทั้งปี · Avg. YTD = ค่าเฉลี่ยของ % รายเดือน · ไม่นับย้ายไปรถร่วม/พจส. · คิดเฉพาะเดือนที่ปิดแล้ว"
+        />
+      }
+    >
       <thead>
         <tr>
           <H tone="turnover" left>
@@ -623,6 +670,13 @@ function YearlyTable({ report, filtered }: { report: TrReport; filtered?: boolea
   return (
     <XlTable
       no="1.2"
+      info={
+        <Explain
+          what="% Turnover รายเดือน เทียบแต่ละปี"
+          calc="สูตรเดียวกับ 1.1 (ลาออกในเดือน ÷ พนักงานเฉลี่ยต้น–ปลายเดือน)"
+          note="ปีก่อน 2569 ใช้ตัวเลขจากไฟล์ HR · ตั้งแต่ 2569 คิดจากระบบ · ค่าเฉลี่ย = เฉลี่ย % ของเดือนที่ปิดแล้ว"
+        />
+      }
       title={filtered ? "%Turn Over รายเดือน · เฉพาะที่กรอง" : "%Turn Over เทียบรายปี (ทุกประเภทรถ)"}
       source={report.yearly.some((y) => y.source === "file") ? "file" : "system"}
       tone="blue"
@@ -697,6 +751,23 @@ function RetentionTable({
       title={title}
       tone={tone}
       monthsLabel={kind === "new" ? "%New Joiner Retention รายเดือน" : "%Existing Employee Retention รายเดือน"}
+      info={
+        kind === "new" ? (
+          <Explain
+            what="% คนที่เข้างานในปีนี้ แล้วยังทำงานอยู่"
+            calc="คนเข้าใหม่ที่ยังอยู่ ณ สิ้นเดือน ÷ คนเข้าใหม่ที่เริ่มงานแล้วถึงเดือนนั้น"
+            eg="เข้าใหม่ถึง มี.ค. 50 คน ยังอยู่ 40 → 80%"
+            note="ยิ่งสูงยิ่งดี · %Turn Over Avg. = เฉลี่ย % ลาออกรายเดือนของกลุ่มนี้"
+          />
+        ) : (
+          <Explain
+            what={`% พนักงานเดิม (มีอยู่ ณ 31 ธ.ค. ${(year ?? 0) - 1 + 543}) ที่ยังทำงานอยู่`}
+            calc={`คนเดิมที่ยังอยู่ ณ สิ้นเดือน ÷ จำนวน ณ 31 ธ.ค. ${(year ?? 0) - 1 + 543}`}
+            eg="ฐาน 600 คน สิ้น มี.ค. ยังอยู่ 570 → 95%"
+            note="ยิ่งสูงยิ่งดี · ไม่นับคนที่ย้ายไปรถร่วม/พจส."
+          />
+        )
+      }
       chart={chart}
     >
       <thead>
@@ -752,6 +823,13 @@ function CategoryMonthly({ blocks, months, chart }: { blocks: TrCategoryBlock[];
   return (
     <XlTable
       no="4.1"
+      info={
+        <Explain
+          what="จำนวนคนลาออก แยกตามหมวดสาเหตุ (ตามอักษรนำของรหัสสาเหตุ)"
+          calc="% = คนออกด้วยหมวดนี้ ÷ คนออกทั้งหมดของกลุ่มในเดือนนั้น"
+          eg="Mixer ออก 10 คน เป็นหมวด A 4 คน → 40%"
+        />
+      }
       title="สาเหตุการลาออกหลัก รายเดือน"
       tone="blue"
       monthsLabel="จำนวน / % ต่อเดือน"
@@ -818,7 +896,20 @@ function CategoryMonthly({ blocks, months, chart }: { blocks: TrCategoryBlock[];
 function CategoryByType({ report }: { report: TrReport }) {
   const labels = report.categories.labels;
   return (
-    <XlTable no="4.2" title="สาเหตุการลาออกหลัก × ประเภทรถ (ทั้งปี)" tone="blue" monthsLabel="%Turn Over All" chart={<CategoryShareChart report={report} />} wide>
+    <XlTable
+      no="4.2"
+      title="สาเหตุการลาออกหลัก × ประเภทรถ (ทั้งปี)"
+      tone="blue"
+      monthsLabel="%Turn Over All"
+      chart={<CategoryShareChart report={report} />}
+      wide
+      info={
+        <Explain
+          what="สัดส่วนสาเหตุการลาออกของแต่ละประเภทรถ ทั้งปี"
+          calc="คนออกด้วยหมวดนี้ ÷ คนออกทั้งหมดของประเภทรถนั้น (แต่ละแถวรวมกัน = 100%)"
+        />
+      }
+    >
       <thead>
         <tr>
           <H tone="blue" left>
@@ -863,7 +954,20 @@ function ExitCountTable({
   chart?: ReactNode;
 }) {
   return (
-    <XlTable no={no} title={title} tone="blue" monthsLabel={`จำนวนพนักงานลาออก : ${label}`} note={note} chart={chart}>
+    <XlTable
+      no={no}
+      title={title}
+      tone="blue"
+      monthsLabel={`จำนวนพนักงานลาออก : ${label}`}
+      note={note}
+      chart={chart}
+      info={
+        <Explain
+          what={`จำนวนคนที่${label} แยกตามประเภทรถ รายเดือน (นับถึงวันนี้)`}
+          calc={`Turnover Rate สะสม = คน${label}ทั้งปี ÷ พนักงานเฉลี่ยทั้งปีของประเภทรถนั้น`}
+        />
+      }
+    >
       <thead>
         <tr>
           <H tone="blue" left>
@@ -899,7 +1003,21 @@ function ExitCountTable({
 function BandTable({ no, title, first, blocks, chart }: { no: string; title: string; first: string; blocks: [string, TrBandRow[]][]; chart?: ReactNode }) {
   const span = 2 + TR_TENURE_BANDS.length;
   return (
-    <XlTable no={no} title={title} tone="blue" monthsLabel="% ของผู้ลาออกในแถว" chart={chart} wide>
+    <XlTable
+      no={no}
+      title={title}
+      tone="blue"
+      monthsLabel="% ของผู้ลาออกในแถว"
+      chart={chart}
+      wide
+      info={
+        <Explain
+          what="คนที่ลาออก ทำงานมานานแค่ไหนก่อนออก"
+          calc="คนออกในช่วงอายุงานนี้ ÷ คนออกทั้งหมดของประเภทรถนั้น (แต่ละแถวรวม = 100%)"
+          note="ช่วง ≤ 90 วันสูง = คนใหม่ออกเร็ว"
+        />
+      }
+    >
       <thead>
         <tr>
           <H tone="blue" left>
@@ -981,7 +1099,20 @@ function TenureMonthlyTable({
   };
   const v = (n: number) => (n ? trNum(n) : "-");
   return (
-    <XlTable no={no} title={title} tone="blue" monthsLabel="จำนวนคน ต่อเดือน · Mixer / Trailer (รวม Feedmill · Coldchain)" chart={chart} extra={extra}>
+    <XlTable
+      no={no}
+      title={title}
+      tone="blue"
+      monthsLabel="จำนวนคน ต่อเดือน · Mixer / Trailer (รวม Feedmill · Coldchain)"
+      chart={chart}
+      extra={extra}
+      info={
+        <Explain
+          what="จำนวนคนลาออกแต่ละเดือน แยกตามอายุงานตอนออก (นับเป็นคน ไม่ใช่ %)"
+          note="All = ผู้ลาออกทั้งหมด · Newbie = เฉพาะคนที่เริ่มงานในปีนี้ · Trailer รวม Feedmill และ Coldchain"
+        />
+      }
+    >
       <thead>
         <tr>
           <H tone="blue" left rowSpan={2}>
