@@ -905,6 +905,10 @@ function zoneChoices(options: RequisitionOptions, site: RecruitSite): ZoneChoice
     if (v.branch !== branch || !v.customer || !v.plant) continue;
     seen.set(`${v.customer}|${v.plant}`, { customer: v.customer, plant: v.plant });
   }
+  /* แพล้นท์ที่วันนี้ไม่มีรถประจำแต่มีรถวิ่งใน 90 วัน (ATMS) */
+  for (const r of options.recentPlants ?? []) {
+    if (r.branch === branch) seen.set(`${r.customer}|${r.plant}`, { customer: r.customer, plant: r.plant });
+  }
   return [...seen.values()].sort((a, b) => a.customer.localeCompare(b.customer, "th") || a.plant.localeCompare(b.plant, "th"));
 }
 

@@ -1,4 +1,4 @@
-import { etlCol } from "@/lib/db";
+import { atmsCol, etlCol } from "@/lib/db";
 import { readDrivers } from "@/app/recruitment/_lib/drivers/master";
 import { siteLabel, siteOfBranch } from "@/app/recruitment/_lib/drivers/types";
 import { normalizeStatus, type AnswerMap } from "@/app/recruitment/_lib/types";
@@ -76,7 +76,13 @@ export interface RequisitionOptions {
   /** พจส. ที่พ้นสภาพแล้ว — ใช้เฉพาะช่อง พจส. ที่จะแทน (Bew 18 พ.ย. 2569) ไม่ปนในช่องครูฝึก */
   resignedDrivers?: DriverOption[];
   vehicles: VehicleOption[];
+  /** แพล้นท์ทั้งหมด = จากรถ ETL ∪ `recentPlants` */
   plants: PickOption[];
+  /**
+   * ลูกค้า·แพล้นท์ลาดกระบังที่มีรถวิ่งใน `RECENT_PLANT_DAYS` วันล่าสุด (ATMS) — เติมแพล้นท์ที่วันนี้ไม่มีรถประจำ
+   * (เช่น สาธุประดิษฐ์) ให้ยังเลือกได้ · `branch` = ลาดกระบังเสมอ (ATMS มีแต่รถโม่ลาดกระบัง)
+   */
+  recentPlants: { customer: string; plant: string; branch: string }[];
   /** ใบสมัครที่ผูกกับอัตราได้ — ทุกสถานะยกเว้นยกเลิก (ดู `LINKABLE_STATUSES`) */
   candidates: PickOption[];
   /** ทะเบียน → สถานะซ่อมปัจจุบัน **เฉพาะคันที่ไม่ปกติ** (ดู `repair-status.ts`) */
@@ -97,6 +103,7 @@ const EMPTY: RequisitionOptions = {
   resignedDrivers: [],
   vehicles: [],
   plants: [],
+  recentPlants: [],
   candidates: [],
   repairs: {},
   failed: [],
@@ -245,6 +252,34 @@ export async function loadVehicles(): Promise<{ vehicles: VehicleOption[]; plant
   return { vehicles, plants };
 }
 
+/** ย้อนดูแพล้นท์ใน ATMS กี่วัน — แพล้นท์ที่เลิกวิ่งจะค้างในรายการไม่เกินเท่านี้ (Bew 11 ธ.ค. 2569) */
+const RECENT_PLANT_DAYS = 90;
+
+/**
+ * ลูกค้า·แพล้นท์จาก `atms.vehicle_daily_transaction` ย้อนหลัง `RECENT_PLANT_DAYS` วัน — `Boom_ETL.vehicles`
+ * เก็บแค่แพล้นท์ปัจจุบันของรถ แพล้นท์ที่รถย้ายออกหมดจึงหายจากดรอปดาวน์ · ฟลีทที่ไม่อยู่ใน `FLEET_CUSTOMER` ข้าม
+ */
+export async function loadRecentPlants(): Promise<RecruitPlant[]> {
+  const col = await atmsCol("vehicleDailyTx");
+  const since = new Date(Date.now() - RECENT_PLANT_DAYS * 86_400_000);
+  const groups = await col
+    .aggregate<{ _id: { fleet: unknown; plant: unknown } }>([
+      { $match: { date: { $gte: since } } },
+      { $group: { _id: { fleet: "$ฟลีท", plant: "$แพลนท์_ชื่อ" } } },
+    ])
+    .toArray();
+  const seen = new Map<string, RecruitPlant>();
+  for (const { _id } of groups) {
+    const plant = plantName(String(_id.plant ?? ""));
+    const { customer } = fromFleet(String(_id.fleet ?? ""));
+    if (!plant || plant === "Unknown" || !customer) continue;
+    seen.set(`${customer}|${plant}`, { customer, plant, branch: "ลาดกระบัง" });
+  }
+  return [...seen.values()];
+}
+
+type RecruitPlant = RequisitionOptions["recentPlants"][number];
+
 async function loadCandidates(): Promise<PickOption[]> {
   /* คำตอบทั้งใบมาด้วยเพราะนามสกุลอยู่ในนั้น (`fullNameOf()`) — ดึงเฉพาะใบที่ผูกได้
      ตั้งแต่ในคิวรีไม่ได้ เพราะสถานะเก่าต้องแปลงก่อน (ดูคอมเมนต์ข้างล่าง) ·
@@ -327,7 +362,7 @@ export async function loadRegistryPlants(): Promise<RegistryPlant[]> {
  * โหลดหน้าฟรี ๆ · ชุดที่พังไม่ลากชุดที่เหลือลงไปด้วย (`allSettled`)
  */
 export async function getRequisitionOptions(): Promise<RequisitionOptions> {
-  const [drivers, resignedDrivers, vehicles, candidates, repairs, branchCustomers, registryPlants] = await Promise.allSettled([
+  const [drivers, resignedDrivers, vehicles, candidates, repairs, branchCustomers, registryPlants, recent] = await Promise.allSettled([
     loadDrivers(),
     loadDrivers({ resigned: true }),
     loadVehicles(),
@@ -335,7 +370,14 @@ export async function getRequisitionOptions(): Promise<RequisitionOptions> {
     getRepairStatuses(),
     loadBranchCustomers(),
     loadRegistryPlants(),
+    loadRecentPlants(),
   ]);
+  /* อ่าน ATMS ไม่ได้ = ใช้แค่แพล้นท์จาก ETL เหมือนเดิม ไม่ต้องขึ้นแถบเตือน */
+  const recentPlants = recent.status === "fulfilled" ? recent.value : [];
+  const etlPlants = vehicles.status === "fulfilled" ? vehicles.value.plants : [];
+  const extraPlants = [...new Set(recentPlants.map((r) => r.plant))]
+    .filter((p) => !etlPlants.some((o) => o.value === p))
+    .map((p) => ({ value: p, label: p }));
 
   const failed: string[] = [];
   if (drivers.status === "rejected") failed.push("ทะเบียนประวัติ พจส.");
@@ -349,7 +391,8 @@ export async function getRequisitionOptions(): Promise<RequisitionOptions> {
     /* อ่านไม่ได้ = ช่องแทนใครมีแค่คนที่ยังทำงานอยู่ ไม่ต้องขึ้นแถบเตือน */
     resignedDrivers: resignedDrivers.status === "fulfilled" ? resignedDrivers.value : [],
     vehicles: vehicles.status === "fulfilled" ? vehicles.value.vehicles : [],
-    plants: vehicles.status === "fulfilled" ? vehicles.value.plants : [],
+    plants: [...etlPlants, ...extraPlants].sort(thai),
+    recentPlants,
     candidates: candidates.status === "fulfilled" ? candidates.value : [],
     /* อ่านสถานะซ่อมไม่ได้ = ทุกคันขึ้นเป็นปกติ ไม่ใช่เรื่องที่ต้องขึ้นแถบเตือน */
     repairs: repairs.status === "fulfilled" ? repairs.value : {},

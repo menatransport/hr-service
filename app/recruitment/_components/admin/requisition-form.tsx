@@ -898,11 +898,15 @@ export function groupPlants(
   customer: string,
 ): Grouped {
   const other = { value: OTHER, label: "ระบุเอง…" };
-  const match = (v: VehicleOption) =>
+  const match = (v: Pick<VehicleOption, "branch" | "customer">) =>
     (!branch || v.branch === branch) && (!customer || v.customer === customer);
   const hit = new Set(
     branch || customer
-      ? options.vehicles.filter((v) => v.plant && match(v)).map((v) => v.plant!)
+      ? [
+          ...options.vehicles.filter((v) => v.plant && match(v)).map((v) => v.plant!),
+          /* แพล้นท์ที่วันนี้ไม่มีรถประจำแต่มีรถวิ่งใน 90 วัน (ATMS) */
+          ...(options.recentPlants ?? []).filter(match).map((r) => r.plant),
+        ]
       : [],
   );
   if (hit.size === 0) return { options: [...options.plants, other] };
