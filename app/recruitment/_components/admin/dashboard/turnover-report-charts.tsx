@@ -26,6 +26,7 @@ import {
  * ทุกกราฟขึ้นต้นด้วยบรรทัดสรุป (`Insight`) ตัวเลขสำคัญอ่านได้โดยไม่ต้องชี้
  *
  * · 1.1 · 2.1 · 3.1 → การ์ดประเภทรถ (ค่าสะสม + เส้นเล็ก) + เส้นรวม (ฟ้า) เทียบประเภทที่เลือก (ส้ม) ประเภทอื่นเทาจาง
+ *   Shift+คลิกเลือกหลายประเภท = แต่ละเส้นคนละสี (`PICK_COLORS`) · ตัวเลขบนเส้นเฉพาะเส้นที่น่าเป็นห่วงสุด (Bew 11 ธ.ค. 2569)
  * · 1.2 → เส้นต่อปี ปีนี้ส้ม ปีก่อนฟ้าไล่อ่อนตามความเก่า
  * · 4.1 · 4.3 · 4.4 → แท่งรวมต่อเดือน (ฟ้าอ่อน) + ส่วนของหมวดที่เลือก (ส้ม) + รายการจัดอันดับให้กดเลือก
  * · 4.2 · 5.1 → ตารางความร้อน (ช่องเข้ม = สัดส่วนสูง) — 5.1 ช่วง ≤ 90 วันเป็นส้ม
@@ -49,6 +50,8 @@ const ORANGE = "var(--s2)";
 const GHOST = "var(--dash-axis)";
 const shade = (c: string, p: number) => `color-mix(in oklab, ${c} ${p}%, var(--dash-surface))`;
 const BLUE_SOFT = shade(BLUE, 30);
+/** สีเส้นตอนเลือกหลายประเภท (Shift+คลิก) — ไม่ใช้ฟ้า (ฟ้า = ทุกฟลีท) */
+const PICK_COLORS = [ORANGE, "var(--s3)", "var(--s5)", "var(--s4)", "#7c5cd6", "#0e9fb3", "#8a6d3b"];
 /** 5 ช่วงแรกของ `TR_TENURE_BANDS` = ไม่เกิน 90 วัน */
 const EARLY_BANDS = 5;
 
@@ -218,53 +221,33 @@ function Spark({ values, color }: { values: Num[]; color: string }) {
   );
 }
 
-/** การ์ดให้เลือก — ตัวที่เลือกขอบ/ตัวเลขส้ม (การ์ด “รวม” เป็นฟ้า) · Shift+คลิก = เลือกหลายประเภท (`value` ว่าง = รวม) */
+/** การ์ดให้เลือก — ตัวที่เลือกขอบ/ตัวเลขเป็นสีของเส้นนั้น (การ์ด “ทุกฟลีท” เป็นฟ้า) · Shift+คลิก = เลือกหลายประเภท (`value` ว่าง = รวม) */
 function PickCards({
   items,
   value,
   onPick,
+  colorOf,
 }: {
   items: { name: string; value: string; spark?: Num[] }[];
   value: string[];
   onPick: (name: string, multi: boolean) => void;
+  /** สีของเส้นที่เลือก (ตามลำดับที่เลือก) */
+  colorOf: (name: string) => string;
 }) {
+  const compact = useCompact();
   const isOn = (name: string) => (name === TOTAL ? value.length === 0 : value.includes(name));
   const tip = (name: string) => (name === TOTAL ? "ทุกฟลีท" : `${name} · Shift+คลิก เพื่อเลือกหลายประเภท`);
-  if (useCompact())
-    return (
-      <div role="group" aria-label="เลือกประเภทรถ" className="mb-2 grid gap-1 select-none" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
-        {items.map((it) => {
-          const on = isOn(it.name);
-          const total = it.name === TOTAL;
-          return (
-            <button
-              key={it.name}
-              type="button"
-              aria-pressed={on}
-              title={tip(it.name)}
-              onClick={(e) => onPick(it.name, e.shiftKey || e.ctrlKey || e.metaKey)}
-              className={`flex min-w-0 cursor-pointer flex-col rounded-md border px-1.5 py-1 text-left transition-colors ${
-                on
-                  ? total
-                    ? "border-(--s1) bg-[color-mix(in_oklab,var(--s1),var(--dash-surface)_93%)]"
-                    : "border-(--s2) bg-[color-mix(in_oklab,var(--s2),var(--dash-surface)_93%)]"
-                  : "border-(--dash-ring) hover:border-(--dash-axis) hover:bg-(--dash-hover)"
-              }`}
-            >
-              <span className={`truncate text-10-5 ${total ? "font-semibold text-(--dash-ink)" : "text-(--dash-mut)"}`}>{total ? "ทุกฟลีท" : it.name}</span>
-              <span className={`text-13 leading-tight font-semibold tabular-nums ${on ? (total ? "text-(--s1)" : "text-(--s2)") : "text-(--dash-ink)"}`}>
-                {it.value}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    );
   return (
-    <div role="group" aria-label="เลือกประเภทรถ" className="mb-4 grid grid-cols-2 gap-2 select-none sm:grid-cols-4 xl:grid-cols-7">
+    <div
+      role="group"
+      aria-label="เลือกประเภทรถ"
+      className={compact ? "mb-2 grid gap-1 select-none" : "mb-4 grid grid-cols-2 gap-2 select-none sm:grid-cols-4 xl:grid-cols-7"}
+      style={compact ? { gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` } : undefined}
+    >
       {items.map((it) => {
         const on = isOn(it.name);
         const total = it.name === TOTAL;
+        const c = total ? BLUE : colorOf(it.name);
         return (
           <button
             key={it.name}
@@ -272,21 +255,30 @@ function PickCards({
             aria-pressed={on}
             title={tip(it.name)}
             onClick={(e) => onPick(it.name, e.shiftKey || e.ctrlKey || e.metaKey)}
-            className={`flex min-w-0 cursor-pointer flex-col gap-1.5 rounded-xl border px-3 py-2.5 text-left transition-colors ${
-              on
-                ? total
-                  ? "border-(--s1) bg-[color-mix(in_oklab,var(--s1),var(--dash-surface)_93%)]"
-                  : "border-(--s2) bg-[color-mix(in_oklab,var(--s2),var(--dash-surface)_93%)]"
-                : "border-(--dash-ring) hover:border-(--dash-axis) hover:bg-(--dash-hover)"
-            }`}
+            style={on ? { borderColor: c, background: `color-mix(in oklab, ${c}, var(--dash-surface) 93%)` } : undefined}
+            className={`flex min-w-0 cursor-pointer flex-col border text-left transition-colors ${
+              compact ? "rounded-md px-1.5 py-1" : "gap-1.5 rounded-xl px-3 py-2.5"
+            } ${on ? "" : "border-(--dash-ring) hover:border-(--dash-axis) hover:bg-(--dash-hover)"}`}
           >
-            <span className={`truncate text-12 ${total ? "font-semibold text-(--dash-ink)" : "text-(--dash-ink-2)"}`}>{total ? "ทุกฟลีท" : it.name}</span>
-            <span className="flex items-end justify-between gap-2">
-              <span className={`text-20 leading-none font-semibold tabular-nums ${on ? (total ? "text-(--s1)" : "text-(--s2)") : "text-(--dash-ink)"}`}>
+            <span
+              className={`truncate ${compact ? "text-10-5" : "text-12"} ${
+                total ? "font-semibold text-(--dash-ink)" : compact ? "text-(--dash-mut)" : "text-(--dash-ink-2)"
+              }`}
+            >
+              {total ? "ทุกฟลีท" : it.name}
+            </span>
+            {compact ? (
+              <span className="text-13 leading-tight font-semibold tabular-nums" style={{ color: on ? c : "var(--dash-ink)" }}>
                 {it.value}
               </span>
-              {it.spark ? <Spark values={it.spark} color={total ? BLUE : on ? ORANGE : GHOST} /> : null}
-            </span>
+            ) : (
+              <span className="flex items-end justify-between gap-2">
+                <span className="text-20 leading-none font-semibold tabular-nums" style={{ color: on ? c : "var(--dash-ink)" }}>
+                  {it.value}
+                </span>
+                {it.spark ? <Spark values={it.spark} color={total || on ? c : GHOST} /> : null}
+              </span>
+            )}
           </button>
         );
       })}
@@ -423,8 +415,16 @@ export function TypeTrendChart({
   const sels = picks.map((n) => types.find((t) => t.name === n)).filter((t): t is (typeof types)[number] => t != null);
   const focus = sels.length > 0;
   const single = sels.length === 1 ? sels[0] : null;
-  /** ตัวแรกส้มเต็ม ตัวถัดไปส้มอ่อนลง — ยังอยู่ในกติกาสองสี */
-  const selColor = (j: number) => (j === 0 ? ORANGE : shade(ORANGE, Math.max(35, 100 - j * 20)));
+  /** เลือกตัวเดียว = ส้ม · หลายตัว (Shift) = แต่ละเส้นคนละสี ตามลำดับที่เลือก */
+  const selColor = (j: number) => PICK_COLORS[j % PICK_COLORS.length];
+  const colorOf = (name: string) => {
+    const j = picks.indexOf(name);
+    return j < 0 ? ORANGE : selColor(j);
+  };
+  /** เส้นที่น่าเป็นห่วงสุดในที่เลือก (Turnover สูงสุด / Retention ต่ำสุด) — ขึ้นตัวเลขบนเส้นเฉพาะเส้นนี้ */
+  const worry = sels
+    .filter((x) => x.sum != null)
+    .reduce<(typeof sels)[number] | null>((w, x) => (!w || (metric === "turnover" ? x.sum! > w.sum! : x.sum! < w.sum!) ? x : w), null);
 
   if (!closed) return <Empty>ยังไม่มีเดือนที่ปิดในปีนี้ — % รายเดือนเริ่มแสดงเมื่อปิดเดือนมกราคม</Empty>;
 
@@ -492,6 +492,7 @@ export function TypeTrendChart({
           })}
           value={picks}
           onPick={onPick}
+          colorOf={colorOf}
         />
       }
       main={
@@ -565,12 +566,14 @@ export function TypeTrendChart({
                   dataKey={`k${x.i}`}
                   type="linear"
                   stroke={selColor(j)}
-                  strokeWidth={2.75}
-                  dot={{ r: 3.5, strokeWidth: 0, fill: selColor(j) }}
+                  strokeWidth={x === worry ? 3 : 2.25}
+                  dot={{ r: x === worry ? 3.5 : 2.5, strokeWidth: 0, fill: selColor(j) }}
                   activeDot={{ r: 5.5 }}
                   isAnimationActive={false}
                 >
-                  {single ? <LabelList dataKey={`k${x.i}`} position="top" offset={8} formatter={labelPct0} className="fill-(--s2) text-11 font-semibold" /> : null}
+                  {x === worry ? (
+                    <LabelList dataKey={`k${x.i}`} position="top" offset={8} formatter={labelPct0} className="text-11 font-semibold" fill={selColor(j)} />
+                  ) : null}
                 </Line>
               ))}
             </ComposedChart>
