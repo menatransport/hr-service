@@ -182,6 +182,8 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
     };
   }, [drivers, today, year, sites, groups, customers]);
   const activeCount = [sites, f.groups, f.customers].filter((x) => x.length).length;
+  /** การ์ดประเภทรถเลือกไว้ตามสาขา (Bew 11 ธ.ค. 2569) — ลาดกระบัง = Mixer L/S · สระบุรี+บางปะกง = ที่เหลือ · ไม่เลือก/ทั้งสองสาขา = ทุกฟลีท */
+  const fleet = sites.length === 1 ? (sites[0] === "latkrabang" ? "mixer" : "other") : undefined;
   /* ไม่กรอง + ปีเดียวกับเซิร์ฟเวอร์ = ใช้รายงานที่มากับหน้า · เปลี่ยนปี = คิดใหม่ (มีปีก่อนจากไฟล์) · กรอง = คิดใหม่ ไม่มีปีจากไฟล์ */
   const report = useMemo(
     () =>
@@ -297,6 +299,7 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
                   closed={report.closed}
                   metric="turnover"
                   mainTitle="%Turn Over รายเดือน แยกประเภทรถ"
+                  fleet={fleet}
                   summary={report.rate.map((r) => r.rate)}
                 />
               }
@@ -316,6 +319,7 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
                   closed={report.closed}
                   metric="retention"
                   mainTitle="%New Joiner Retention รายเดือน (ยังอยู่ ÷ เริ่มงานแล้ว)"
+                  fleet={fleet}
                   summary={report.newJoiner.map((r) => r.retention)}
                 />
               }
@@ -335,6 +339,7 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
                   closed={report.closed}
                   metric="retention"
                   mainTitle={`%Existing Employee Retention รายเดือน (ฐาน ณ 31 ธ.ค. ${String(be - 1).slice(2)})`}
+                  fleet={fleet}
                   summary={report.existing.map((r) => r.retention)}
                 />
               }

@@ -388,6 +388,7 @@ export function TypeTrendChart({
   metric,
   mainTitle,
   summary,
+  fleet,
 }: {
   rows: { name: string; months: Num[] }[];
   closed: number;
@@ -395,6 +396,8 @@ export function TypeTrendChart({
   mainTitle: string;
   /** ค่าสะสมต่อแถว (ลำดับเดียวกับ `rows`) */
   summary: Num[];
+  /** เลือกไว้ตอนเปิด — `mixer` = Mixer L/S (ลาดกระบัง) · `other` = ประเภทที่เหลือ (สระบุรี+บางปะกง) · ไม่ส่ง = ทุกฟลีท */
+  fleet?: "mixer" | "other";
 }) {
   const gid = useId().replace(/:/g, "");
   const h = useChartH();
@@ -405,7 +408,9 @@ export function TypeTrendChart({
   const types = rows.map((r, i) => ({ ...r, sum: summary[i], i })).filter((r) => r.name !== TOTAL);
   const ranked = types.filter((r) => r.sum != null).sort((a, b) => (metric === "turnover" ? b.sum! - a.sum! : a.sum! - b.sum!));
   /** ประเภทที่เลือก (ว่าง = ดูรวม) — คลิก = เลือกตัวเดียว · Shift/Ctrl+คลิก = เพิ่ม/เอาออก */
-  const [picks, setPicks] = useState<string[]>(ranked[0] ? [ranked[0].name] : []);
+  const [picks, setPicks] = useState<string[]>(() =>
+    fleet ? types.filter((t) => t.sum != null && t.name.startsWith("Mixer") === (fleet === "mixer")).map((t) => t.name) : [],
+  );
   const onPick = (name: string, multi: boolean) => {
     if (name === TOTAL) return setPicks([]);
     if (!multi) return setPicks([name]);
