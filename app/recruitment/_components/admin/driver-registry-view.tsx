@@ -221,6 +221,8 @@ const FILTER_LABELS: Record<FilterKey, string> = {
 const NONE = "__none__";
 
 const norm = (v: string) => v.toLowerCase().replace(/[\s-]/g, "");
+/** ค่าตัวกรองลูกค้า — ตัวสะกดต่างกันแค่ตัวพิมพ์/เว้นวรรค (`SCCO` · `Scco`) เป็นตัวเลือกเดียว */
+const fleetKey = (d: DriverListRecord) => (d.customer ? norm(d.customer) : NONE);
 
 /**
  * แจ้งเตือนเอกสารหมดอายุ — **ใบขับขี่ + บัตรประชาชน** (Bew 21 พ.ย. 2569)
@@ -791,6 +793,8 @@ export function DriverRegistryView({
   const options = useMemo(() => {
     const plant = new Map<string, number>();
     const fleet = new Map<string, number>();
+    /** ตัวสะกดของแต่ละค่าตัวกรองลูกค้า → ป้าย = ตัวที่ใช้มากที่สุด */
+    const fleetSpelling = new Map<string, Map<string, number>>();
     const owner = new Map<string, number>();
     const status = new Map<string, number>();
     const licenseType = new Map<string, number>();
@@ -809,7 +813,12 @@ export function DriverRegistryView({
         map.set(key, (map.get(key) ?? 0) + 1);
 
       bump(plant, d.plant || NONE);
-      bump(fleet, d.customer || NONE);
+      bump(fleet, fleetKey(d));
+      if (d.customer) {
+        const spell = fleetSpelling.get(fleetKey(d)) ?? new Map<string, number>();
+        bump(spell, d.customer);
+        fleetSpelling.set(fleetKey(d), spell);
+      }
       bump(owner, d.ownerTypeKey ?? NONE);
       bump(licenseType, d.licenseType || NONE);
       bump(status, d.work?.latestStatus || NONE);
@@ -898,7 +907,13 @@ export function DriverRegistryView({
         ] as ColumnFilterOption[]
       ).filter((o) => o.count),
       plant: byLabel(plant, "ไม่ระบุแพล้นท์"),
-      fleet: byLabel(fleet, "ไม่ระบุลูกค้า"),
+      fleet: [...fleet]
+        .map(([value, count]) => ({
+          value,
+          label: value === NONE ? "ไม่ระบุลูกค้า" : [...(fleetSpelling.get(value) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0] ?? value,
+          count,
+        }))
+        .sort((a, b) => (a.value === NONE ? 1 : b.value === NONE ? -1 : thaiCompare(a.label, b.label))) as ColumnFilterOption[],
       owner: [
         ...OWNER_TYPE_KEYS.filter((key) => owner.get(key)).map((key) => ({
           value: key,
@@ -951,7 +966,7 @@ export function DriverRegistryView({
       }
       if (!on("vehicle", d.vehicleRef ? "has" : "none")) return false;
       if (!on("plant", d.plant || NONE)) return false;
-      if (!on("fleet", d.customer || NONE)) return false;
+      if (!on("fleet", fleetKey(d))) return false;
       if (!on("owner", d.ownerTypeKey ?? NONE)) return false;
       if (!on("status", d.work?.latestStatus || NONE)) return false;
       if (filters.docs.length && !docTags(d).some((t) => filters.docs.includes(t))) return false;

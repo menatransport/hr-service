@@ -15,14 +15,22 @@
 import type { RecruitSite } from "@/app/recruitment/_lib/sites";
 
 /** กลุ่มงานตามชีต — ลำดับ = ลำดับในตาราง/กราฟ · “อื่น ๆ” = ตำแหน่งที่จับกลุ่มไม่ได้ */
-export const MP_GROUPS = ["Mixer L", "Mixer S", "Cold Chain", "Feed mill", "Trailer", "อื่น ๆ"] as const;
+export const MP_GROUPS = ["Mixer L", "Mixer S", "Cold Chain", "Feed mill", "Trailer TDM", "Trailer SCCC", "อื่น ๆ"] as const;
 export type MpGroup = (typeof MP_GROUPS)[number];
+/** กลุ่มจากตำแหน่ง — “Trailer” ยังไม่แยกลูกค้า (`trailerGroupOf`) */
+export type PositionGroup = MpGroup | "Trailer";
+
+/** Trailer แยกตามลูกค้า (Bew 14 ธ.ค. 2569) — SCCC (ปูนผง) · ที่เหลือ = TDM (ตู้) กติกาเดียวกับแท็บ TurnOver */
+export const trailerGroupOf = (customer: string): MpGroup => (/^sccc/i.test(customer.trim()) ? "Trailer SCCC" : "Trailer TDM");
+
+/** กลุ่มที่บันทึกไว้ก่อนแยก Trailer (เป้า/ยอดรายวัน) → กลุ่มปัจจุบัน */
+export const currentGroup = (group: string, customer: string): MpGroup => (group === "Trailer" ? trailerGroupOf(customer) : (group as MpGroup));
 
 /**
  * ตำแหน่ง (ทะเบียน/คำขอ) → กลุ่มงาน · ไม่รู้จัก = `null` (ผู้เรียกตัดสินต่อจากสาขา)
  * 10W = Cold Chain · 12W/18W = Feed mill · Trailer = Trailer (ตามแถวในชีต)
  */
-export function groupOfPosition(position: string): MpGroup | null {
+export function groupOfPosition(position: string): PositionGroup | null {
   const p = position.trim().toLowerCase().replace(/\s+/g, " ");
   if (!p) return null;
   if (p === "ml" || /^mixer ?l/.test(p) || /โม่ ?(ใหญ่|l)/.test(p)) return "Mixer L";
@@ -465,8 +473,8 @@ function prevValue(board: MpBoard, scope: MpScope, key: MpTrendKey, group?: MpGr
   return rows.reduce((n, r) => n + (r[key] ?? 0), 0);
 }
 
-/** Mixer L + Mixer S = “Mixer” ในหัวข้อ */
-const familyOf = (g: MpGroup) => (g === "Mixer L" || g === "Mixer S" ? "Mixer" : g);
+/** Mixer L + Mixer S = “Mixer” · Trailer TDM + SCCC = “Trailer” ในหัวข้อ */
+const familyOf = (g: MpGroup) => (g === "Mixer L" || g === "Mixer S" ? "Mixer" : g.startsWith("Trailer") ? "Trailer" : g);
 
 const ymdText = (iso: string) => {
   const [y, m, d] = partsOf(iso);

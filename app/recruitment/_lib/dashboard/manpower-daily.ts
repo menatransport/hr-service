@@ -14,8 +14,10 @@ import { MANPOWER_HISTORY } from "./manpower-history";
 import {
   MP_GROUPS,
   MP_TREND_KEYS,
+  currentGroup,
   emptyCounts,
   groupOfPosition,
+  trailerGroupOf,
   rowKey,
   siteTargetKey,
   targetKey,
@@ -25,6 +27,7 @@ import {
   type MpSnapshot,
   type MpSnapshotRow,
   type MpTarget,
+  type PositionGroup,
 } from "./manpower-daily-shared";
 
 /**
@@ -55,7 +58,7 @@ interface TargetDoc {
   /** `siteTargetKey` · แถวรุ่นแรก (ก่อน 16 พ.ย. 2569) = `targetKey` ไม่มีสาขา → อ่านเป็นลาดกระบัง */
   _id: string;
   site?: RecruitSite;
-  group: MpGroup;
+  group: PositionGroup;
   customer: string;
   rcOwner?: string;
   targetTruck?: number | null;
@@ -81,7 +84,7 @@ const NONE = "ไม่ระบุ";
 const SNAPSHOT_DAYS = 400;
 
 /** สาขาของ พจส. ตามรหัสสาขาในทะเบียน · ไม่รู้จัก = ตามกลุ่มงาน (โม่ = ลาดกระบัง) */
-function siteOfDriver(branch: string, group: MpGroup | null): RecruitSite {
+function siteOfDriver(branch: string, group: PositionGroup | null): RecruitSite {
   const key = siteOfBranch(branch);
   if (key === "saraburi" || key === "bangpakong") return "saraburi-bangpakong";
   if (key === "latkrabang") return "latkrabang";
@@ -101,15 +104,16 @@ const isPartnerCode = (code: string) => /^MTM/i.test(code);
 /** กลุ่มงานตามลูกค้า ชนะกลุ่มจากตำแหน่ง — MDL รถ 12W แต่เป็นงาน Cold Chain */
 const GROUP_OF_CUSTOMER: readonly [RegExp, MpGroup][] = [[/^mdl$/i, "Cold Chain"]];
 /** กลุ่มงานตามลูกค้า + แพล้นท์ — TDM บางวัว (รถ 7.5) เป็นงาน Trailer (Bew 24 พ.ย. 2569) */
-const GROUP_OF_PLANT: readonly [RegExp, RegExp, MpGroup][] = [[/^tdm$/i, /บางวัว/, "Trailer"]];
+const GROUP_OF_PLANT: readonly [RegExp, RegExp, MpGroup][] = [[/^tdm$/i, /บางวัว/, "Trailer TDM"]];
 
 /** จัดลูกค้า/กลุ่มงานให้ลงแถวเดียวกัน — Mixer S ต้องเป็นลูกค้า `… MS` (`Cpac` → `Cpac MS` · `SCCO` → `Scco MS`) */
-function placeOf(group: MpGroup, customer: string, plant: string): { group: MpGroup; customer: string } | null {
+function placeOf(group: PositionGroup, customer: string, plant: string): { group: MpGroup; customer: string } | null {
   if (HIDDEN_CUSTOMERS.test(customer)) return null;
   const byPlant = GROUP_OF_PLANT.find(([c, p]) => c.test(customer.trim()) && p.test(plant))?.[2];
   if (byPlant) return { group: byPlant, customer };
   const byCustomer = GROUP_OF_CUSTOMER.find(([re]) => re.test(customer))?.[1];
   if (byCustomer) return { group: byCustomer, customer };
+  if (group === "Trailer") return { group: trailerGroupOf(customer), customer };
   if (group === "Mixer S" && customer && !/\sMS$/i.test(customer)) return { group, customer: `${customer} MS` };
   return { group, customer };
 }
@@ -143,7 +147,7 @@ export async function getManpowerDaily(): Promise<MpBoard> {
     if (!names.has(k)) names.set(k, raw);
     return names.get(k)!;
   };
-  const rowOf = (rawGroup: MpGroup, site: RecruitSite, rawCustomer: string, plant: string): MpRow | null => {
+  const rowOf = (rawGroup: PositionGroup, site: RecruitSite, rawCustomer: string, plant: string): MpRow | null => {
     const place = placeOf(rawGroup, rawCustomer, plant);
     if (!place) return null;
     const { group, customer } = place;
@@ -236,10 +240,11 @@ export async function getManpowerDaily(): Promise<MpBoard> {
 
 function toTarget(d: TargetDoc): MpTarget {
   const site = isRecruitSite(d.site) ? d.site : "latkrabang";
+  const group = currentGroup(d.group, d.customer);
   return {
-    key: siteTargetKey(site, d.group, d.customer),
+    key: siteTargetKey(site, group, d.customer),
     site,
-    group: d.group,
+    group,
     customer: d.customer,
     rcOwner: d.rcOwner ?? "",
     targetTruck: typeof d.targetTruck === "number" ? d.targetTruck : null,
@@ -281,7 +286,9 @@ async function saveAndReadSnapshots(today: string, rows: MpSnapshotRow[]): Promi
   } catch (err) {
     console.warn("[manpower-daily] อ่านยอดย้อนหลังไม่สำเร็จ —", err);
   }
-  return [...docs.map((d) => ({ date: d.date, rows: d.rows ?? [] })), { date: today, rows }];
+  /* ยอดก่อนแยก Trailer (14 ธ.ค. 2569) เก็บกลุ่ม “Trailer” → แยกตามลูกค้าตอนอ่าน */
+  const read = (rs: MpSnapshotRow[]) => rs.map((r) => ({ ...r, group: currentGroup(r.group, r.customer) }));
+  return [...docs.map((d) => ({ date: d.date, rows: read(d.rows ?? []) })), { date: today, rows }];
 }
 
 /* ------------------------------------------------------------------ ตั้งเป้า */
@@ -327,7 +334,11 @@ export async function saveManpowerTargets(input: unknown, actor: string): Promis
   await col.bulkWrite(
     clean.flatMap((t) => {
       const _id = siteTargetKey(t.site, t.group, t.customer);
-      const legacy = t.site === "latkrabang" ? [{ deleteOne: { filter: { _id: targetKey(t.group, t.customer) } } }] : [];
+      const legacy = [
+        ...(t.site === "latkrabang" ? [{ deleteOne: { filter: { _id: targetKey(t.group, t.customer) } } }] : []),
+        /* เป้ารุ่นก่อนแยก Trailer — คีย์กลุ่ม “Trailer” */
+        ...(t.group.startsWith("Trailer") ? [{ deleteOne: { filter: { _id: siteTargetKey(t.site, "Trailer", t.customer) } } }] : []),
+      ];
       if (!t.rcOwner && t.targetTruck == null) return [{ deleteOne: { filter: { _id } } }, ...legacy];
       return [
         ...legacy,

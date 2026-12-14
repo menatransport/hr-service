@@ -24,6 +24,29 @@ function groupOf(d: DriverListRecord): ToGroup {
   return /spare|senior|mixer/i.test(`${d.position} ${d.customer}`) || !d.position ? "Mixer L" : "อื่น ๆ";
 }
 
+/**
+ * ลูกค้าแบบเดียวกับแท็บ Manpower (`placeOf` ใน `manpower-daily.ts`) — Mixer S ต่อ ` MS` · Kpac ไม่มีงาน MS (`Kpac MS` = `Kpac`)
+ * · ตัวสะกดต่างกันแค่ตัวพิมพ์/เว้นวรรค (`SCCO` · `Scco`) รวมเป็นชื่อเดียว ตอน `canonicalNames`
+ */
+function customerOf(d: DriverListRecord, group: ToGroup): string {
+  const base = d.customer.trim();
+  if (/^kpac\s*ms$/i.test(base)) return "Kpac";
+  return group === "Mixer S" && base && !/\sMS$/i.test(base) ? `${base} MS` : base;
+}
+
+/** ชื่อลูกค้าที่ต่างกันแค่ตัวพิมพ์/เว้นวรรค → ตัวสะกดที่ใช้มากที่สุด */
+function canonicalNames(names: readonly string[]): (name: string) => string {
+  const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
+  const counts = new Map<string, Map<string, number>>();
+  for (const n of names) {
+    const byKey = counts.get(norm(n)) ?? new Map<string, number>();
+    byKey.set(n, (byKey.get(n) ?? 0) + 1);
+    counts.set(norm(n), byKey);
+  }
+  const best = new Map([...counts].map(([k, m]) => [k, [...m].sort((a, b) => b[1] - a[1])[0][0]]));
+  return (name) => best.get(norm(name)) ?? name;
+}
+
 /** สาขาสองชุดเดียวกับแท็บ Manpower — ไม่รู้สาขา: งานโม่ = ลาดกระบัง · อื่น ๆ = สระบุรี+บางปะกง */
 function siteOf(d: DriverListRecord, group: ToGroup): RecruitSite {
   if (d.siteKey === "latkrabang") return "latkrabang";
@@ -39,9 +62,13 @@ export async function getTurnoverBoard(year?: number): Promise<ToBoard> {
   const categories = master.categories.map((c) => ({ prefix: c.prefix, label: c.label }));
 
   /* รายงานสรุปปี: ทุกคน (ฐานพนักงานรายเดือน) · ส่งไปหน้าด้วยเพื่อกรองฝั่ง client */
-  const drivers: TrFilterDriver[] = all.map((d) => {
-    const r = d.active ? null : d.resignation;
+  const placed = all.map((d) => {
     const group = groupOf(d);
+    return { d, group, customer: customerOf(d, group) };
+  });
+  const nameOf = canonicalNames(placed.map((p) => p.customer));
+  const drivers: TrFilterDriver[] = placed.map(({ d, group, customer }) => {
+    const r = d.active ? null : d.resignation;
     return {
       group,
       startDateISO: d.startDateISO,
@@ -54,7 +81,7 @@ export async function getTurnoverBoard(year?: number): Promise<ToBoard> {
           }
         : null,
       site: siteOf(d, group),
-      customer: d.customer.trim(),
+      customer: nameOf(customer),
     };
   });
   const report = buildTurnoverReport(drivers, today, TURNOVER_FILE_DATA, categories, year);
