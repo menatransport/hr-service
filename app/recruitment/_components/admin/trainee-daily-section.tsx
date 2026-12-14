@@ -31,6 +31,8 @@ function trainingDaysOfDriver(d: TraineeBoardDriver): Set<string> {
 /** คนที่สถานะฝึกงาน (หน้าผู้สมัคร) — ตัวตั้งของตาราง (จำนวนแถว = จำนวนคนในตาราง) */
 export type TraineePerson = {
   id: string;
+  /** ใบสมัคร — key ของการลงเวลา/ประเมินฝึกงาน · ว่าง = แถวจาก Excel ที่ไม่มีใบสมัคร */
+  applicationId: string;
   code: string;
   name: string;
   drivercode: string;
@@ -66,6 +68,7 @@ const placeholder = (p: TraineePerson, own?: TraineeBoardDriver): TraineeBoardDr
   exitReason: own?.exitReason ?? "",
   requisitionId: p.id,
   requisitionCode: p.code,
+  applicationId: p.applicationId,
   vehicle: p.vehicle,
   priorTotals: own?.priorTotals ?? { work: 0, handover: 0, leave: 0 },
   contactOwner: p.contactOwner,
@@ -131,6 +134,7 @@ export function TraineeDailySection({
           ...found,
           name: found.name || p.name,
           requisitionId: found.requisitionId || p.id,
+          applicationId: p.applicationId || found.applicationId,
           customer: found.customer || p.customer,
           plant: found.plant || p.plant,
           contactOwner: p.contactOwner,

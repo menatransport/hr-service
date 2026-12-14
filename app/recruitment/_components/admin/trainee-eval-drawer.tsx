@@ -21,7 +21,7 @@ import {
   type EvalRecord,
 } from "@/app/recruitment/_lib/trainee-eval";
 import { GEO_MISS_LABEL, bangkokTime, mapsUrl, type CheckinRecord, type GeoMissReason, type GeoPoint } from "@/app/recruitment/_lib/trainee-checkin";
-import { evalReqOf, flagOf, markOf, type EvalBoardData } from "./trainee-eval-board";
+import { evalKeyOf, flagOf, markOf, type EvalBoardData } from "./trainee-eval-board";
 
 /** ไฮไลต์คำตอบที่เป็นปัญหา (Bew 1 ธ.ค. 2569) — พื้นแถวจาง + ตัวหนังสือสีระดับ + ชิป */
 const ROW_TINT: Record<EvalLevel, string> = { ok: "", watch: "bg-sla/8", contact: "bg-alert/8" };
@@ -48,8 +48,8 @@ export function TraineeEvalDrawer({
   onSaved: (record: EvalRecord) => void;
   onCheckin: (id: string, record: CheckinRecord | null) => void;
 }) {
-  const req = evalReqOf(driver);
-  const days = data.byReq.get(req) ?? new Map<string, EvalRecord>();
+  const req = evalKeyOf(driver);
+  const days = data.byPerson.get(req) ?? new Map<string, EvalRecord>();
   const list = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
   const checks = data.checkins.get(req);
   const [picked, setPicked] = useState(

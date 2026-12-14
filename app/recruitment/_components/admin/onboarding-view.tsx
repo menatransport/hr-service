@@ -716,6 +716,7 @@ export function OnboardingView({
   /** แถวของตารางรายวัน — `pool` = ทุกคนในขั้นฝึกงาน (ตัวโหลด) · `people` = ที่ตารางแสดงอยู่หลังกรอง */
   const toPerson = (r: Row): TraineePerson => ({
     id: r.id,
+    applicationId: r.match?.applicationId ?? "",
     code: r.code,
     name: r.name,
     drivercode: r.drivercode,

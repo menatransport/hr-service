@@ -5,7 +5,8 @@ import type { EvalAnswers, EvalQuestion } from "./trainee-eval";
  * brief: `app/recruitment/_docs/2026-12-07-trainee-checkin-eval.md`
  *
  * - คนขับเลือกชื่อ → ยืนยันวันเกิด → เครื่องนั้นจำไว้ (session ใน localStorage) จนพ้นขั้นฝึกงาน
- * - วันละหนึ่งแถว `<requisitionId>:<date>` · เริ่มฝึก = เซลฟี่ + GPS (ต้องได้ทั้งคู่) · ฝึกเสร็จ = แตะเดียว + GPS
+ * - วันละหนึ่งแถวต่อ **ผู้สมัคร** `<applicationId>:<date>` (ไม่ใช่ JR — RC ย้าย JR กลางทางแล้วประวัติตามคนไป,
+ *   Bew 14 ธ.ค. 2569 · `requisitionId` ในแถว = JR ตอนลงเวลา) · เริ่มฝึก = เซลฟี่ + GPS (ต้องได้ทั้งคู่) · ฝึกเสร็จ = แตะเดียว + GPS
  * - ลืมกดฝึกเสร็จ → พ้นวันนั้นถือว่าเสร็จเอง (`endAuto` คิดตอนอ่าน ไม่เขียนลงฐาน)
  * - ประเมินได้เฉพาะวันที่ **เสร็จแล้ว** · ย้อนหลังได้ทุกวันที่ลงเวลาในช่วงฝึกครั้งนี้ · คนขับลงเวลาย้อนหลังไม่ได้ —
  *   วันที่ลืม RC ลงแทน (`source: "rc"` ไม่มีรูป/GPS)
@@ -48,6 +49,8 @@ export const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 /** แถวลงเวลาที่ฝั่ง RC เห็น */
 export interface CheckinRecord {
   id: string;
+  applicationId: string;
+  /** JR ตอนลงเวลา — ข้อมูลประกอบ ไม่ใช่ key */
   requisitionId: string;
   date: string;
   source: CheckinSource;
@@ -68,7 +71,10 @@ export interface CheckinRecord {
 
 /** รายชื่อหน้าเลือกชื่อ — ไม่มีเบอร์/รหัส/วันเกิด */
 export interface TrainPerson {
+  /** `applicationId` */
   id: string;
+  /** JR ปัจจุบัน — ลิงก์รายคนเดิม `?p=<requisitionId>` เลือกชื่อให้ได้ */
+  requisitionId: string;
   name: string;
   nickname: string;
   plant: string;

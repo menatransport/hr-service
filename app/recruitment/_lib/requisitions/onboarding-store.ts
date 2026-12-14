@@ -517,7 +517,23 @@ export async function getDriverOnboarding(drivercode: string): Promise<Onboardin
 export async function getTraineeRecord(id: string): Promise<{ record: OnboardingRecord; trainingDates: string[] } | null> {
   if (!ObjectId.isValid(id)) return null;
   const doc = await (await requisitions()).findOne({ _id: new ObjectId(id), status: { $ne: "cancelled" } });
-  if (!doc) return null;
+  return doc ? traineeRecordOf(doc) : null;
+}
+
+/**
+ * JR ปัจจุบันของผู้สมัคร (ใบที่ยังไม่ยกเลิกและผูกใบสมัครนี้อยู่ — `match_unique` = ใบเดียว) แบบ `getTraineeRecord()`
+ * · การลงเวลา/ประเมินฝึกงานยึดผู้สมัคร ไม่ใช่ JR (Bew 14 ธ.ค. 2569) — RC ย้าย JR กลางทางแล้วคนขับไม่หลุด
+ */
+export async function getTraineeRecordByApplication(
+  applicationId: string,
+): Promise<{ record: OnboardingRecord; trainingDates: string[] } | null> {
+  if (!ObjectId.isValid(applicationId)) return null;
+  const doc = await (await requisitions()).findOne({ "match.applicationId": applicationId, status: { $ne: "cancelled" } });
+  return doc ? traineeRecordOf(doc) : null;
+}
+
+async function traineeRecordOf(doc: WithId<RequisitionDoc>): Promise<{ record: OnboardingRecord; trainingDates: string[] }> {
+  const id = doc._id.toHexString();
   const code = doc.drivercode;
   const [[record], atms, manual] = await Promise.all([
     toRecords([doc]),

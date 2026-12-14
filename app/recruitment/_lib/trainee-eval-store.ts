@@ -23,9 +23,9 @@ import {
 /**
  * แบบประเมินฝึกงานรายวัน — **ฝั่งเซิร์ฟเวอร์เท่านั้น** (กติกาอยู่ที่หัว `trainee-eval.ts`)
  *
- * - **ลิงก์ผูกกับคำขอสรรหา (`requisitionId`) ไม่ใช่รหัส พจส.** — คนฝึกงานบางคนยังไม่มีรหัส (`rq:<id>`)
- *   ถ้าผูกกับคีย์รายวันต้องย้ายตามตอน RC ผูกรหัสทีหลัง · `requisitionId` ไม่เปลี่ยนตลอดชีวิตคำขอ จึงไม่ต้องย้ายอะไร
- *   (`drivercode` เก็บสำเนา ณ ตอนส่งไว้ให้ตาราง/Excel เท่านั้น)
+ * - **คำตอบผูกกับผู้สมัคร (`applicationId`) ไม่ใช่ JR หรือรหัส พจส.** (Bew 14 ธ.ค. 2569) — `_id` = `<applicationId>:<date>` ·
+ *   RC ย้าย JR กลางทางแล้วประวัติตามคนไป · คนฝึกงานบางคนยังไม่มีรหัส จึงไม่ใช้รหัส ·
+ *   `requisitionId` / `drivercode` = สำเนา ณ ตอนส่ง ไว้ให้ตาราง/Excel/RC Alert เท่านั้น
  * - ตั้งแต่ 7 ธ.ค. 2569 คนขับส่งผ่านหน้าลิงก์เดียว `/recruitment/train` (ลงเวลาก่อนแล้วค่อยประเมิน —
  *   `trainee-checkin-store.ts`) · ลิงก์รายคนเดิม (`trainee_eval_links`) ใช้แค่เด้งไปหน้าใหม่
  */
@@ -43,6 +43,7 @@ interface LinkDoc {
 
 interface EvalDoc {
   _id: string;
+  applicationId: string;
   requisitionId: string;
   drivercode: string;
   date: string;
@@ -68,12 +69,13 @@ function evals(): Promise<Collection<EvalDoc>> {
   return hrCol<EvalDoc>("traineeEvals");
 }
 
-const evalId = (requisitionId: string, date: string) => `${requisitionId}:${date}`;
+const evalId = (applicationId: string, date: string) => `${applicationId}:${date}`;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 function toRecord(doc: EvalDoc): EvalRecord {
   return {
     id: doc._id,
+    applicationId: doc.applicationId ?? "",
     requisitionId: doc.requisitionId,
     drivercode: doc.drivercode,
     date: doc.date,
@@ -107,8 +109,8 @@ export async function evalLinkTarget(token: string): Promise<string | null> {
 const dayNumber = (dates: string[], iso: string) => dates.filter((d) => d < iso).length + 1;
 
 /** คำตอบของวันก่อนหน้า (ปฏิทิน) พร้อมชุดคำถามของเวอร์ชันนั้น — สำหรับกติกาข้ามวัน */
-async function historyOf(requisitionId: string, date: string): Promise<EvalHistory | null> {
-  const prev = await (await evals()).findOne({ _id: evalId(requisitionId, addDaysISO(date, -1)) });
+async function historyOf(applicationId: string, date: string): Promise<EvalHistory | null> {
+  const prev = await (await evals()).findOne({ _id: evalId(applicationId, addDaysISO(date, -1)) });
   if (!prev) return null;
   const questions = (await getFormVersions([prev.formVersion])).get(prev.formVersion);
   return questions ? { date: prev.date, questions, answers: prev.answers, level: prev.level } : null;
@@ -117,13 +119,13 @@ async function historyOf(requisitionId: string, date: string): Promise<EvalHisto
 /**
  * แก้คำตอบเมื่อวาน → ระดับของวันนี้ (ที่อาศัยเมื่อวาน) อาจเปลี่ยน — คิดใหม่ให้วันถัดไปหนึ่งวัน · พังไม่ขวางการส่ง
  */
-async function recomputeNext(requisitionId: string, date: string): Promise<void> {
+async function recomputeNext(applicationId: string, date: string): Promise<void> {
   const col = await evals();
-  const next = await col.findOne({ _id: evalId(requisitionId, addDaysISO(date, 1)) });
+  const next = await col.findOne({ _id: evalId(applicationId, addDaysISO(date, 1)) });
   if (!next) return;
   const questions = (await getFormVersions([next.formVersion])).get(next.formVersion);
   if (!questions) return;
-  const { level, flags } = evalLevel(questions, next.answers, await historyOf(requisitionId, next.date));
+  const { level, flags } = evalLevel(questions, next.answers, await historyOf(applicationId, next.date));
   await col.updateOne({ _id: next._id }, { $set: { level, flags } });
 }
 
@@ -131,7 +133,7 @@ async function recomputeNext(requisitionId: string, date: string): Promise<void>
  * บันทึกคำตอบหนึ่งวัน (ส่งซ้ำ = แก้) — ผู้เรียกตรวจตัวตนและสิทธิ์ของวันนั้นมาแล้ว (`submitTrainEval()`)
  */
 export async function saveEval(
-  requisitionId: string,
+  applicationId: string,
   record: OnboardingRecord,
   trainingDates: string[],
   input: unknown,
@@ -154,15 +156,16 @@ export async function saveEval(
     throw err;
   }
 
-  const { level, flags } = evalLevel(form.questions, answers, await historyOf(requisitionId, date));
+  const { level, flags } = evalLevel(form.questions, answers, await historyOf(applicationId, date));
   const now = new Date().toISOString();
   const col = await evals();
-  const _id = evalId(requisitionId, date);
+  const _id = evalId(applicationId, date);
   const res = await col.updateOne(
     { _id },
     {
       $set: {
-        requisitionId,
+        applicationId,
+        requisitionId: record.id,
         drivercode: record.drivercode,
         date,
         trainingDay: dayNumber(trainingDates, date),
@@ -182,7 +185,7 @@ export async function saveEval(
     },
     { upsert: true },
   );
-  await recomputeNext(requisitionId, date).catch((err) =>
+  await recomputeNext(applicationId, date).catch((err) =>
     console.warn("[trainee-eval] คิดระดับวันถัดไปใหม่ไม่สำเร็จ —", err),
   );
   const saved = await col.findOne({ _id }, { projection: { submittedAt: 1 } });
@@ -235,8 +238,8 @@ export async function evalsOfDay(date: string): Promise<EvalRecord[]> {
   return docs.map(toRecord);
 }
 
-/** คำตอบทั้งหมดของคนหนึ่ง (ตามคำขอ) — หน้าลงเวลาของคนขับใช้ติ๊กว่าวันไหนประเมินแล้ว */
-export async function evalsOfPerson(requisitionId: string): Promise<EvalRecord[]> {
-  const docs = await (await evals()).find({ requisitionId }, { projection: { meta: 0 } }).toArray();
+/** คำตอบทั้งหมดของผู้สมัครหนึ่งคน (ทุก JR) — หน้าลงเวลาของคนขับใช้ติ๊กว่าวันไหนประเมินแล้ว */
+export async function evalsOfPerson(applicationId: string): Promise<EvalRecord[]> {
+  const docs = await (await evals()).find({ applicationId }, { projection: { meta: 0 } }).toArray();
   return docs.map(toRecord);
 }

@@ -52,7 +52,7 @@ export function TraineeEvalLinks({
     }
   }
 
-  const checked = rows.filter((p) => data.checkins.get(p.id)?.has(today)).length;
+  const checked = rows.filter((p) => data.checkins.get(p.applicationId)?.has(today)).length;
 
   return (
     <ModalShell
@@ -112,8 +112,8 @@ export function TraineeEvalLinks({
         ) : (
           <ul className="divide-y divide-line/70">
             {rows.map((p) => {
-              const c = data.checkins.get(p.id)?.get(today);
-              const record = data.byReq.get(p.id)?.get(today);
+              const c = data.checkins.get(p.applicationId)?.get(today);
+              const record = data.byPerson.get(p.applicationId)?.get(today);
               const level = record ? (record.ack ? "ok" : record.level) : null;
               const state = dayState(c ? { endAt: c.endAt, date: c.date } : null, today);
               return (

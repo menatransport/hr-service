@@ -80,6 +80,8 @@ export interface TraineeBoardDriver {
    */
   requisitionId: string;
   requisitionCode: string;
+  /** ใบสมัครที่ผูกกับคำขอนั้น — key ของการลงเวลา/ประเมินฝึกงาน (ยึดผู้สมัคร ไม่ใช่ JR, Bew 14 ธ.ค. 2569) · ว่าง = ไม่มี */
+  applicationId: string;
   /** ทะเบียนรถของคำขอที่ผูกไว้ — **แหล่งความจริงเดียวกับตารางขอสรรหา** ไม่ใช่สำเนา
       แยกต่างหาก แก้จากหน้านี้แล้วตารางขอสรรหาเห็นค่าเดียวกันทันทีที่โหลดใหม่ */
   vehicle: { code: string; plateNo: string; brand: string } | null;
@@ -337,6 +339,7 @@ export async function getTraineeBoard(requestedMonth: string, onlyCodes?: string
         : "",
       requisitionId: "",
       requisitionCode: "",
+      applicationId: "",
       vehicle: null,
       priorTotals: prior.get(drivercode) ?? emptyTotals(),
       nickname: str(doc.nickname),
@@ -516,7 +519,7 @@ interface RequisitionLite {
   customerOther?: unknown;
   plant?: unknown;
   vehicle?: { code?: unknown; plateNo?: unknown; brand?: unknown } | null;
-  match?: { fullName?: unknown } | null;
+  match?: { fullName?: unknown; applicationId?: unknown } | null;
 }
 
 /**
@@ -551,20 +554,22 @@ async function attachRequisitions(drivers: TraineeBoardDriver[]): Promise<void> 
             plant: 1,
             vehicle: 1,
             "match.fullName": 1,
+            "match.applicationId": 1,
           },
         },
       )
       .toArray();
 
+    /* ปกติมีใบเดียวต่อคน — แต่ปลดการผูก/ย้าย JR ไม่ล้าง `drivercode` ของใบเดิม (เก็บไว้ค้นแท็บยกเลิก)
+       จึงเลือก ใบที่ยังผูกคนอยู่ > ใบที่ยังไม่ยกเลิก > ใบยกเลิก · ไม่งั้นแถวไปเกาะใบเก่า แล้วการลงเวลา/
+       ประเมินหลังย้ายไม่ขึ้น (วสันต์ หล่าสะท้าน JR2611-003 → JR2611-042, 14 ธ.ค. 2569) */
+    const rank = (r: RequisitionLite) => (r.status === "cancelled" ? 0 : r.match ? 2 : 1);
     const byCode = new Map<string, WithId<RequisitionLite>>();
     for (const row of rows) {
       const code = str(row.drivercode);
       if (!code) continue;
       const existing = byCode.get(code);
-      // ปกติมีใบเดียวต่อคน — ถ้าเจอมากกว่าหนึ่ง เก็บใบที่ยังไม่ยกเลิกไว้ก่อน
-      if (!existing || (existing.status === "cancelled" && row.status !== "cancelled")) {
-        byCode.set(code, row);
-      }
+      if (!existing || rank(row) > rank(existing)) byCode.set(code, row);
     }
 
     for (const driver of drivers) {
@@ -573,6 +578,7 @@ async function attachRequisitions(drivers: TraineeBoardDriver[]): Promise<void> 
 
       driver.requisitionId = req._id.toHexString();
       driver.requisitionCode = str(req.code);
+      driver.applicationId = str(req.match?.applicationId);
       /* พจส. ใหม่ที่ยังไม่มีใน `master_driver` ไม่มีชื่อ — ใช้ชื่อผู้สมัครที่ผูกกับคำขอแทน */
       if (!driver.name) driver.name = str(req.match?.fullName);
       /* ค่าเดียวกับคอลัมน์ลูกค้า/แพล้นท์ของตารางผู้สมัคร (`customerLabel()`) — “อื่นๆ” คลี่เป็นที่พิมพ์ไว้ */

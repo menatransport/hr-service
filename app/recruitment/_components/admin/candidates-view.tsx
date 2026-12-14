@@ -1169,6 +1169,7 @@ export function CandidatesView({
     const rq = rqByApplication.get(a.id);
     return {
       id: rq?.id ?? a.id,
+      applicationId: a.id,
       code: rq?.code ?? "",
       name: a.fullName,
       drivercode: rq?.drivercode ?? "",

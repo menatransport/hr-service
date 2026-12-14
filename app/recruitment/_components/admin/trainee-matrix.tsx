@@ -22,7 +22,7 @@ import {
   checkinLabel,
   markOf,
   trainingDaysOf,
-  evalReqOf,
+  evalKeyOf,
   type EvalBoardData,
 } from "@/app/recruitment/_components/admin/trainee-eval-board";
 import { Avatar } from "@/components/ui/avatar";
@@ -1062,7 +1062,7 @@ function traineeXlsx(
 function evalXlsxColumns(data: EvalBoardData, year: number, monthNo: number): XlsxColumn<TraineeRow>[] {
   const prefix = `${year}-${String(monthNo).padStart(2, "0")}-`;
   const latest = (r: TraineeRow) =>
-    [...(data.byReq.get(evalReqOf(r.driver))?.values() ?? [])]
+    [...(data.byPerson.get(evalKeyOf(r.driver))?.values() ?? [])]
       .filter((e) => e.date.startsWith(prefix))
       .sort((a, b) => b.date.localeCompare(a.date))[0];
   return [
@@ -1070,9 +1070,9 @@ function evalXlsxColumns(data: EvalBoardData, year: number, monthNo: number): Xl
       header: "ส่งประเมิน\n(วัน/วันฝึก)",
       width: 12,
       value: (r) => {
-        const req = evalReqOf(r.driver);
+        const req = evalKeyOf(r.driver);
         if (!req) return "";
-        const sent = [...(data.byReq.get(req)?.keys() ?? [])].filter((d) => d.startsWith(prefix)).length;
+        const sent = [...(data.byPerson.get(req)?.keys() ?? [])].filter((d) => d.startsWith(prefix)).length;
         return `${sent}/${trainingDaysOf(r, year, monthNo).size}`;
       },
     },

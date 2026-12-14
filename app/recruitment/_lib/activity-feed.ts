@@ -64,7 +64,7 @@ interface CheckinLite {
 
 interface EvalLite {
   _id: string;
-  requisitionId: string;
+  applicationId: string;
   date: string;
   level: EvalLevel;
   submittedAt: string;
@@ -85,13 +85,13 @@ export async function listActivity(): Promise<ActivityItem[]> {
     (await hrCol<EvalLite>("traineeEvals"))
       .find(
         { source: "link", submittedAt: { $gte: since } },
-        { projection: { requisitionId: 1, date: 1, level: 1, submittedAt: 1 } },
+        { projection: { applicationId: 1, date: 1, level: 1, submittedAt: 1 } },
       )
       .toArray(),
   ]);
 
-  /* ใบประเมินผูกคำขอ ไม่ได้ผูกใบสมัคร — หาใบสมัครจากการลงเวลาของวันเดียวกัน (ประเมินได้หลังลงเวลาเท่านั้น) */
-  const checkinOf = new Map(checkinDocs.map((c) => [`${c.requisitionId}:${c.date}`, c]));
+  /* ใบประเมินกับการลงเวลาผูกผู้สมัครเหมือนกัน (Bew 14 ธ.ค. 2569) — รูปเซลฟี่มาจากการลงเวลาของวันเดียวกัน */
+  const checkinOf = new Map(checkinDocs.map((c) => [`${c.applicationId}:${c.date}`, c]));
   const trainAppIds = checkinDocs.map((c) => c.applicationId).filter((id) => ObjectId.isValid(id));
 
   const apps = await readApplicationsWithSnapshot<AppLite & NameDoc>(
@@ -156,7 +156,7 @@ export async function listActivity(): Promise<ActivityItem[]> {
   }
 
   for (const e of evalDocs) {
-    const c = checkinOf.get(`${e.requisitionId}:${e.date}`);
+    const c = checkinOf.get(`${e.applicationId}:${e.date}`);
     const person = c ? byId.get(c.applicationId) : undefined;
     if (!c || !person) continue;
     out.push({

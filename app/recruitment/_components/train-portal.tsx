@@ -122,7 +122,7 @@ export function TrainPortal({ preselect }: { preselect: string }) {
     writeSession("");
     setData(null);
     const list = await loadPeople();
-    const hit = preselect ? list.find((p) => p.id === preselect) : undefined;
+    const hit = preselect ? list.find((p) => p.id === preselect || p.requisitionId === preselect) : undefined;
     setView(hit ? { kind: "verify", person: hit } : { kind: "pick" });
   }, [loadPeople, preselect]);
 

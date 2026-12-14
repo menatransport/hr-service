@@ -96,8 +96,8 @@ export const mediaKeys = {
     `${MEDIA_ROOT}/applications/${keyPart(ref)}/${keyPart(slot)}/${fileLeaf(contentType)}`,
   applicationFolder: (ref: string) => `${MEDIA_ROOT}/applications/${keyPart(ref)}/`,
   /** เซลฟี่ลงเวลาฝึกงาน — ลบเองเมื่อครบ 30 วัน (`purgeCheckinPhotos()`) */
-  traineeCheckin: (requisitionId: string, date: string, contentType: string) =>
-    `${MEDIA_ROOT}/trainee-checkins/${keyPart(requisitionId)}/${keyPart(date)}/${fileLeaf(contentType)}`,
+  traineeCheckin: (applicationId: string, date: string, contentType: string) =>
+    `${MEDIA_ROOT}/trainee-checkins/${keyPart(applicationId)}/${keyPart(date)}/${fileLeaf(contentType)}`,
 };
 
 /* ---------------------------------------------------------------- อ่าน/เขียน */

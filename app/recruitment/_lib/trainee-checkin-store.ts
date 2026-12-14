@@ -11,7 +11,7 @@ import { markTrainingFromCheckin, unmarkTrainingFromCheckin } from "./drivers/re
 import { applicantBirthDate } from "./form";
 import type { HrActor } from "./hr-document-records";
 import { RecruitmentError } from "./questions";
-import { getTraineeRecord, getTrainingRecords } from "./requisitions/onboarding-store";
+import { getTraineeRecord, getTraineeRecordByApplication, getTrainingRecords } from "./requisitions/onboarding-store";
 import { stageOf, trainingStart } from "./requisitions/onboarding";
 import type { OnboardingRecord } from "./requisitions/onboarding";
 import { positionLabel } from "./requisitions/types";
@@ -36,10 +36,10 @@ import {
 /**
  * ลงเวลาฝึกงาน + session ของหน้า `/recruitment/train` — **ฝั่งเซิร์ฟเวอร์เท่านั้น** (กติกาที่หัว `trainee-checkin.ts`)
  *
- * - session `_id` = token 256 บิต ผูก `requisitionId` + `applicationId` — คำขอเดียวกันอาจเปลี่ยนคนได้
- *   (`pastOnboarding`) จึงต้องตรงกับใบสมัครที่ผูกอยู่ตอนนี้ด้วย · ใช้ได้ตราบที่ยังขั้นฝึกงาน
- * - ยืนยันวันเกิดผิด `FAIL_LIMIT` ครั้งใน `FAIL_WINDOW_MS` = ล็อกคนนั้น (แถว `fail:<requisitionId>` ในคอลเลกชันเดียวกัน)
- * - แถวลงเวลาเก็บ `applicationId` — หน้าคนขับเห็นเฉพาะของใบตัวเอง (คนก่อนบนคำขอเดียวกันไม่ปน)
+ * - **ยึดผู้สมัคร ไม่ใช่ JR** (Bew 14 ธ.ค. 2569) — session / แถวลงเวลา / คำตอบ ผูก `applicationId` · JR ปัจจุบันหาใหม่ทุกครั้ง
+ *   (`getTraineeRecordByApplication()`) → RC ย้าย JR กลางทาง คนขับไม่หลุดและประวัติตามคนไป · `requisitionId` ในแถว = JR ตอนนั้น
+ * - session `_id` = token 256 บิต · ใช้ได้ตราบที่ใบสมัครนั้นยังขั้นฝึกงาน
+ * - ยืนยันวันเกิดผิด `FAIL_LIMIT` ครั้งใน `FAIL_WINDOW_MS` = ล็อกคนนั้น (แถว `fail:<applicationId>` ในคอลเลกชันเดียวกัน)
  */
 
 interface SessionDoc {
@@ -55,7 +55,7 @@ interface SessionDoc {
 
 interface FailDoc {
   _id: string;
-  requisitionId: string;
+  applicationId: string;
   n: number;
   since: string;
 }
@@ -92,7 +92,7 @@ function checkins(): Promise<Collection<CheckinDoc>> {
   return hrCol<CheckinDoc>("traineeCheckins");
 }
 
-const checkinId = (requisitionId: string, date: string) => `${requisitionId}:${date}`;
+const checkinId = (applicationId: string, date: string) => `${applicationId}:${date}`;
 
 /** ลง `ฝ` ในตารางฝึกงานให้ตามการลงเวลา (กติกาที่ `markTrainingFromCheckin()`) — พังก็ไม่ล้มการลงเวลา */
 async function markTraining(requisitionId: string, date: string): Promise<void> {
@@ -103,6 +103,7 @@ const nameOf = (r: OnboardingRecord) => r.match?.fullName || r.hireName;
 function toRecord(doc: CheckinDoc, today: string): CheckinRecord {
   return {
     id: doc._id,
+    applicationId: doc.applicationId,
     requisitionId: doc.requisitionId,
     date: doc.date,
     source: doc.source,
@@ -152,7 +153,8 @@ export async function listTrainPeople(): Promise<TrainPerson[]> {
   const apps = await readApps(records.map((r) => r.match!.applicationId));
   const rows = records
     .map((r) => ({
-      id: r.id,
+      id: r.match!.applicationId,
+      requisitionId: r.id,
       name: nameOf(r),
       nickname: apps.get(r.match!.applicationId)?.nickname ?? "",
       plant: r.plant,
@@ -164,12 +166,19 @@ export async function listTrainPeople(): Promise<TrainPerson[]> {
 
 /* ---------------------------------------------------------------- session */
 
-/** คำขอนี้ยังฝึกงานอยู่ และใบสมัครที่ผูกตอนนี้คือใบเดียวกับ session */
-async function trainee(requisitionId: string, applicationId?: string) {
-  const found = await getTraineeRecord(requisitionId);
-  if (!found || stageOf(found.record) !== "training" || !found.record.match) return null;
-  if (applicationId && found.record.match.applicationId !== applicationId) return null;
+/** ผู้สมัครนี้ยังฝึกงานอยู่ (ตาม JR ปัจจุบันของเขา) */
+async function trainee(applicationId: string) {
+  const found = await getTraineeRecordByApplication(applicationId);
+  if (!found || stageOf(found.record) !== "training" || found.record.match?.applicationId !== applicationId) return null;
   return found;
+}
+
+/** id จากหน้าเลือกชื่อ = `applicationId` · รับ `requisitionId` ด้วย (หน้าที่เปิดค้างไว้ก่อนเปลี่ยน key) */
+async function traineeOfPick(id: string) {
+  const byApp = await trainee(id);
+  if (byApp) return byApp;
+  const applicationId = (await getTraineeRecord(id))?.record.match?.applicationId;
+  return applicationId ? trainee(applicationId) : null;
 }
 
 /** วันเกิดตรงกัน — ใบสมัครบางใบกรอกปีเป็น พ.ศ. ในช่อง ค.ศ. จึงยอมปีที่ต่างกัน 543 พอดี */
@@ -186,24 +195,24 @@ export async function startSession(
   const body = (input ?? {}) as { id?: unknown; birthDate?: unknown };
   const id = typeof body.id === "string" ? body.id : "";
   const birthDate = typeof body.birthDate === "string" ? body.birthDate : "";
-  const found = await trainee(id);
+  const found = await traineeOfPick(id);
   if (!found) throw new RecruitmentError("ไม่พบชื่อนี้ในรายชื่อฝึกงาน — โหลดหน้าใหม่แล้วเลือกอีกครั้ง");
   if (!ISO.test(birthDate)) throw new RecruitmentError("เลือกวันเกิดให้ครบ");
 
+  const applicationId = found.record.match!.applicationId;
   const col = await sessions();
-  const failId = `fail:${id}`;
+  const failId = `fail:${applicationId}`;
   const fail = (await col.findOne({ _id: failId })) as FailDoc | null;
   const fresh = fail && Date.now() - Date.parse(fail.since) < FAIL_WINDOW_MS;
   if (fresh && fail.n >= FAIL_LIMIT) throw new RecruitmentError("ลองผิดหลายครั้งเกินไป — รอ 15 นาทีแล้วลองใหม่ หรือติดต่อ RC");
 
-  const applicationId = found.record.match!.applicationId;
   const app = (await readApps([applicationId])).get(applicationId);
   if (!app?.birth) throw new RecruitmentError("ยังไม่มีวันเกิดในใบสมัคร — ติดต่อเจ้าหน้าที่ RC");
 
   if (!sameBirth(app.birth, birthDate)) {
     await col.updateOne(
       { _id: failId },
-      fresh ? { $inc: { n: 1 } } : { $set: { requisitionId: id, n: 1, since: new Date().toISOString() } },
+      fresh ? { $inc: { n: 1 } } : { $set: { applicationId, n: 1, since: new Date().toISOString() } },
       { upsert: true },
     );
     throw new RecruitmentError("วันเกิดไม่ตรงกับใบสมัคร");
@@ -213,7 +222,7 @@ export async function startSession(
   const now = new Date().toISOString();
   const doc: SessionDoc = {
     _id: randomBytes(32).toString("base64url"),
-    requisitionId: id,
+    requisitionId: found.record.id,
     applicationId,
     createdAt: now,
     lastSeenAt: now,
@@ -225,7 +234,7 @@ export async function startSession(
 
 /** “ไม่ใช่ฉัน” — ลบ session ของเครื่องนี้ */
 export async function endSession(token: string): Promise<void> {
-  if (validToken(token)) await (await sessions()).deleteOne({ _id: token, requisitionId: { $exists: true } });
+  if (validToken(token)) await (await sessions()).deleteOne({ _id: token, createdAt: { $exists: true } });
 }
 
 const validToken = (token: string | null): token is string =>
@@ -237,7 +246,7 @@ async function resolve(token: string | null) {
   const col = await sessions();
   const session = (await col.findOne({ _id: token })) as SessionDoc | null;
   if (!session?.applicationId) return null;
-  const found = await trainee(session.requisitionId, session.applicationId);
+  const found = await trainee(session.applicationId);
   if (!found) return null;
   void col.updateOne({ _id: token }, { $set: { lastSeenAt: new Date().toISOString() } }).catch(() => undefined);
   return { session, ...found };
@@ -268,11 +277,11 @@ async function takeRate(token: string): Promise<void> {
 
 const dayNumber = (dates: string[], iso: string) => dates.filter((d) => d < iso).length + 1;
 
-/** แถวลงเวลาของใบนี้ในช่วงฝึกครั้งนี้ */
-async function ownCheckins(requisitionId: string, applicationId: string, record: OnboardingRecord) {
+/** แถวลงเวลาของผู้สมัครนี้ในช่วงฝึกครั้งนี้ (ทุก JR ที่เคยอยู่) */
+async function ownCheckins(applicationId: string, record: OnboardingRecord) {
   const start = trainingStart(record);
   return (await checkins())
-    .find({ requisitionId, applicationId, ...(start ? { date: { $gte: start } } : {}) })
+    .find({ applicationId, ...(start ? { date: { $gte: start } } : {}) })
     .sort({ date: -1 })
     .toArray();
 }
@@ -281,9 +290,9 @@ export async function loadTrainPortal(token: string | null): Promise<TrainPortal
   const { session, record, trainingDates } = await mustResolve(token);
   const today = todayInBangkok();
   const [rows, form, evals, apps] = await Promise.all([
-    ownCheckins(session.requisitionId, session.applicationId, record),
+    ownCheckins(session.applicationId, record),
     getPublishedForm(),
-    evalsOfPerson(session.requisitionId),
+    evalsOfPerson(session.applicationId),
     readApps([session.applicationId]),
   ]);
   const byDate = new Map(evals.map((e) => [e.date, e]));
@@ -304,7 +313,7 @@ export async function loadTrainPortal(token: string | null): Promise<TrainPortal
   });
 
   return {
-    requisitionId: session.requisitionId,
+    requisitionId: record.id,
     name: nameOf(record),
     nickname: apps.get(session.applicationId)?.nickname ?? "",
     position: positionLabel(record),
@@ -333,16 +342,16 @@ export async function checkIn(
 
   const date = todayInBangkok();
   const col = await checkins();
-  const _id = checkinId(session.requisitionId, date);
+  const _id = checkinId(session.applicationId, date);
   if (await col.findOne({ _id }, { projection: { _id: 1 } })) throw new RecruitmentError("วันนี้ลงเวลาเริ่มฝึกไปแล้ว");
 
-  const photoKey = mediaKeys.traineeCheckin(session.requisitionId, date, photo.type);
+  const photoKey = mediaKeys.traineeCheckin(session.applicationId, date, photo.type);
   await putMedia(photoKey, photo);
   const startAt = new Date().toISOString();
   try {
     await col.insertOne({
       _id,
-      requisitionId: session.requisitionId,
+      requisitionId: record.id,
       applicationId: session.applicationId,
       date,
       source: "self",
@@ -357,13 +366,13 @@ export async function checkIn(
     if ((err as { code?: number }).code === 11000) throw new RecruitmentError("วันนี้ลงเวลาเริ่มฝึกไปแล้ว");
     throw err;
   }
-  await markTraining(session.requisitionId, date);
+  await markTraining(record.id, date);
 
   /* แจ้ง Google Chat หลังตอบคนขับไปแล้ว — Chat ช้า/ล่มไม่หน่วงการลงเวลา */
   after(async () => {
     const app = (await readApps([session.applicationId]).catch(() => null))?.get(session.applicationId);
     await notifyTrainStart({
-      requisitionId: session.requisitionId,
+      requisitionId: record.id,
       ref: record.match?.ref ?? "",
       name: nameOf(record),
       nickname: app?.nickname ?? "",
@@ -388,7 +397,7 @@ export async function finishDay(token: string | null, input: unknown): Promise<{
   await takeRate(session._id);
   const endAt = new Date().toISOString();
   const res = await (await checkins()).updateOne(
-    { _id: checkinId(session.requisitionId, todayInBangkok()), applicationId: session.applicationId, endAt: { $exists: false } },
+    { _id: checkinId(session.applicationId, todayInBangkok()), endAt: { $exists: false } },
     { $set: { endAt, ...("geo" in stamp ? { endGeo: stamp.geo } : { endGeoMiss: stamp.miss }) } },
   );
   if (!res.matchedCount) throw new RecruitmentError("ยังไม่ได้เริ่มฝึกวันนี้ หรือกดฝึกเสร็จไปแล้ว");
@@ -404,7 +413,7 @@ export async function submitTrainEval(
   const { session, record, trainingDates } = await mustResolve(token);
   const date = typeof (input as { date?: unknown } | null)?.date === "string" ? (input as { date: string }).date : "";
   const row = ISO.test(date)
-    ? await (await checkins()).findOne({ _id: checkinId(session.requisitionId, date), applicationId: session.applicationId })
+    ? await (await checkins()).findOne({ _id: checkinId(session.applicationId, date) })
     : null;
   const start = trainingStart(record);
   if (!row || (start && date < start)) throw new RecruitmentError("วันนั้นยังไม่ได้ลงเวลาฝึก");
@@ -412,7 +421,7 @@ export async function submitTrainEval(
     throw new RecruitmentError("กด “ฝึกเสร็จ” ก่อน แล้วค่อยประเมิน");
   }
   await takeRate(session._id);
-  return saveEval(session.requisitionId, record, trainingDates, input, meta);
+  return saveEval(session.applicationId, record, trainingDates, input, meta);
 }
 
 /* ---------------------------------------------------------------- ฝั่ง RC */
@@ -432,7 +441,7 @@ export async function listCheckins(from: string, to: string): Promise<CheckinRec
  * · ต้องมีเหตุผลเสมอ (Bew 7 ธ.ค. 2569)
  */
 export async function rcCheckin(id: string, input: unknown, actor: HrActor): Promise<CheckinRecord> {
-  const [requisitionId, date] = id.split(":");
+  const [applicationId, date] = id.split(":");
   const body = (input ?? {}) as { start?: unknown; end?: unknown; note?: unknown };
   const start = typeof body.start === "string" ? body.start : "";
   const end = typeof body.end === "string" ? body.end : "";
@@ -443,8 +452,8 @@ export async function rcCheckin(id: string, input: unknown, actor: HrActor): Pro
   if (!end && date !== today) throw new RecruitmentError("วันที่ผ่านไปแล้วต้องมีเวลาเสร็จ");
   if (!note) throw new RecruitmentError("ใส่เหตุผล");
 
-  const found = await getTraineeRecord(requisitionId);
-  if (!found?.record.match) throw new RecruitmentError("คำขอนี้ไม่มีใบสมัครผูก — ลงเวลาไม่ได้");
+  const found = await getTraineeRecordByApplication(applicationId);
+  if (!found?.record.match) throw new RecruitmentError("ผู้สมัครนี้ไม่ได้ผูก JR อยู่ — ลงเวลาไม่ได้");
   const col = await checkins();
   const existing = await col.findOne({ _id: id });
 
@@ -454,8 +463,8 @@ export async function rcCheckin(id: string, input: unknown, actor: HrActor): Pro
     { _id: id },
     {
       $set: {
-        requisitionId,
-        applicationId: existing?.applicationId ?? found.record.match.applicationId,
+        requisitionId: existing?.requisitionId ?? found.record.id,
+        applicationId,
         date,
         source: existing?.source ?? ("rc" as const),
         startAt: at(start),
@@ -466,7 +475,7 @@ export async function rcCheckin(id: string, input: unknown, actor: HrActor): Pro
     },
     { upsert: true, returnDocument: "after", projection: { meta: 0 } },
   );
-  await markTraining(requisitionId, date);
+  await markTraining(existing?.requisitionId ?? found.record.id, date);
   return toRecord(doc!, today);
 }
 

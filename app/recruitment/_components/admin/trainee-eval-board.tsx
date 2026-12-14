@@ -21,34 +21,36 @@ import { GPS_POOR_M, bangkokTime, dayState, type CheckinRecord } from "@/app/rec
  * ชิ้นของแบบประเมินฝึกงานที่ฝังในตารางสถานะฝึกงาน (`trainee-matrix.tsx`) — แยกไฟล์ไว้ให้ตาราง
  * ไม่ต้องรู้กติกาของแบบประเมิน: คอลัมน์ “ประเมิน” (จุด 7 วัน + ชิปวันนี้) · แถบ Alert · จุดมุมช่องวัน
  *
- * คำตอบผูกกับคำขอสรรหา (`requisitionId`) ไม่ใช่รหัส พจส. — ดูเหตุผลที่หัว `trainee-eval-store.ts`
+ * การลงเวลา/คำตอบผูกกับผู้สมัคร (`applicationId`) ไม่ใช่ JR หรือรหัส พจส. (Bew 14 ธ.ค. 2569) — ดูหัว `trainee-eval-store.ts`
  * · 7 ธ.ค. 2569: “ใครต้องส่ง” ดูจากการลงเวลา (`trainee-checkin.ts`) แทนลิงก์รายคน — คนที่ยังไม่เคยลงเวลา/ส่ง
  *   ไม่ขึ้นว่าขาดส่ง
  */
 
 export interface EvalBoardData {
   today: string;
-  /** requisitionId → วันที่ → คำตอบ */
-  byReq: Map<string, Map<string, EvalRecord>>;
-  /** requisitionId → วันที่ → การลงเวลา */
+  /** applicationId → วันที่ → คำตอบ */
+  byPerson: Map<string, Map<string, EvalRecord>>;
+  /** applicationId → วันที่ → การลงเวลา */
   checkins: Map<string, Map<string, CheckinRecord>>;
   formVersion: number;
 }
 
 export function toEvalBoard(month: EvalMonth, today: string): EvalBoardData {
-  const byReq = new Map<string, Map<string, EvalRecord>>();
+  const byPerson = new Map<string, Map<string, EvalRecord>>();
   for (const e of month.evals) {
-    const days = byReq.get(e.requisitionId) ?? new Map<string, EvalRecord>();
+    if (!e.applicationId) continue;
+    const days = byPerson.get(e.applicationId) ?? new Map<string, EvalRecord>();
     days.set(e.date, e);
-    byReq.set(e.requisitionId, days);
+    byPerson.set(e.applicationId, days);
   }
   const checkins = new Map<string, Map<string, CheckinRecord>>();
   for (const c of month.checkins ?? []) {
-    const days = checkins.get(c.requisitionId) ?? new Map<string, CheckinRecord>();
+    if (!c.applicationId) continue;
+    const days = checkins.get(c.applicationId) ?? new Map<string, CheckinRecord>();
     days.set(c.date, c);
-    checkins.set(c.requisitionId, days);
+    checkins.set(c.applicationId, days);
   }
-  return { today, byReq, checkins, formVersion: month.formVersion };
+  return { today, byPerson, checkins, formVersion: month.formVersion };
 }
 
 /** ใส่/แทน/ลบการลงเวลาหนึ่งแถว (RC ลงแทน) */
@@ -64,7 +66,7 @@ export function withCheckin(data: EvalBoardData, id: string, record: CheckinReco
 
 /** คนนี้อยู่ในระบบลงเวลาแล้ว (เคยลงเวลาหรือส่งประเมิน) — ยังไม่เคย = ไม่ขึ้นว่าขาด */
 const activeIn = (data: EvalBoardData, req: string) =>
-  Boolean(data.checkins.get(req)?.size || data.byReq.get(req)?.size);
+  Boolean(data.checkins.get(req)?.size || data.byPerson.get(req)?.size);
 
 /**
  * ธงของคน = ธงจากคำตอบ (`personFlag()`) ก่อน · ไม่มีค่อยดูการลงเวลา: วันฝึกเมื่อวานไม่ได้ลงเวลา ·
@@ -75,7 +77,7 @@ export function flagOf(
   req: string,
   trainingDays: Set<string>,
 ): { level: EvalLevel; reasons: string[]; date: string } | null {
-  const days = data.byReq.get(req);
+  const days = data.byPerson.get(req);
   const flag = personFlag([...(days?.values() ?? [])], trainingDays, data.today);
   if (flag || !activeIn(data, req)) return flag;
   const checks = data.checkins.get(req);
@@ -94,7 +96,7 @@ export function flagOf(
 
 /** ข้อความสั้นของการลงเวลาวันหนึ่ง — ช่องในตาราง (`trainee-cell.tsx`) · ว่าง = ไม่ได้ลง */
 export function checkinLabel(data: EvalBoardData, driver: TraineeBoardDriver, iso: string): string {
-  const c = data.checkins.get(evalReqOf(driver))?.get(iso);
+  const c = data.checkins.get(evalKeyOf(driver))?.get(iso);
   if (!c) return "";
   const end = c.endAt ? bangkokTime(c.endAt) : dayState(c, data.today) === "done" ? "ไม่ได้กดเสร็จ" : "กำลังฝึก";
   return `${bangkokTime(c.startAt)}–${end}${c.source === "rc" ? " (RC ลงแทน)" : ""}`;
@@ -102,16 +104,15 @@ export function checkinLabel(data: EvalBoardData, driver: TraineeBoardDriver, is
 
 /** ใส่/แทนคำตอบหนึ่งใบ (หลังกด “ติดตามแล้ว”) — คืนก้อนใหม่ให้ React เห็นว่าเปลี่ยน */
 export function withEval(data: EvalBoardData, record: EvalRecord): EvalBoardData {
-  const byReq = new Map(data.byReq);
-  const days = new Map(byReq.get(record.requisitionId) ?? []);
+  const byPerson = new Map(data.byPerson);
+  const days = new Map(byPerson.get(record.applicationId) ?? []);
   days.set(record.date, record);
-  byReq.set(record.requisitionId, days);
-  return { ...data, byReq };
+  byPerson.set(record.applicationId, days);
+  return { ...data, byPerson };
 }
 
-/** แถวนี้ผูกคำขอสรรหาจริงไหม — ไม่ผูก = ออกลิงก์/มีคำตอบไม่ได้ */
-export const evalReqOf = (d: Pick<TraineeBoardDriver, "requisitionId" | "requisitionCode">) =>
-  d.requisitionCode ? d.requisitionId : "";
+/** key การลงเวลา/ประเมินของแถว = ใบสมัคร · ว่าง = แถวที่ไม่มีใบสมัคร (ลงเวลา/มีคำตอบไม่ได้) */
+export const evalKeyOf = (d: Pick<TraineeBoardDriver, "applicationId">) => d.applicationId;
 
 /** วันที่สถานะเป็น `ฝ` ของแถว (กรอกเองชนะ ATMS) ในเดือนที่เปิด */
 export function trainingDaysOf(row: TraineeRow, year: number, month: number): Set<string> {
@@ -126,10 +127,10 @@ export function markOf(
   iso: string,
   isTrainingDay: boolean,
 ): DayMark | null {
-  const req = evalReqOf(driver);
+  const req = evalKeyOf(driver);
   if (!req) return null;
   /* “ยังไม่ส่ง” = วันที่ฝึกเสร็จแล้วแต่ไม่มีคำตอบ หรือวันฝึกของคนที่ใช้ระบบลงเวลาแล้ว */
-  const record = data.byReq.get(req)?.get(iso);
+  const record = data.byPerson.get(req)?.get(iso);
   const c = data.checkins.get(req)?.get(iso);
   const expected = (c ? dayState(c, data.today) === "done" : false) || (isTrainingDay && activeIn(data, req));
   return dayMark(record, expected, iso, data.today);
@@ -149,7 +150,7 @@ export function EvalColumnCell({
   refDate: string;
   onOpen: (driver: TraineeBoardDriver) => void;
 }) {
-  const req = evalReqOf(driver);
+  const req = evalKeyOf(driver);
   if (!req) return <span className="text-12-5 text-mut/50">–</span>;
 
   if (!activeIn(data, req)) {
@@ -233,7 +234,7 @@ export function EvalAlertStrip({
   onOpen: (driver: TraineeBoardDriver) => void;
 }) {
   const flagged = rows.flatMap((row) => {
-    const req = evalReqOf(row.driver);
+    const req = evalKeyOf(row.driver);
     if (!req || row.driver.exitedOn) return [];
     if (!activeIn(data, req)) return [];
     const flag = flagOf(data, req, trainingDaysOf(row, year, month));

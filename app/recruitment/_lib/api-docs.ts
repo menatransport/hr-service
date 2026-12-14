@@ -52,11 +52,18 @@ export interface ApiGroup {
 /** พาธที่อยู่ในขอบเขตเอกสาร — `check_api_docs.mjs` อ่านรายการนี้ไปเทียบกับ route จริง */
 export const API_DOCS_SCOPE = ["/api/auth/", "/api/api-keys", "/api/recruitment/", "/api/drivers", "/api/uploads"];
 
-export const API_DOCS_VERSION = "4.16.0";
-export const API_DOCS_UPDATED = "2026-12-07";
+export const API_DOCS_VERSION = "5.0.0";
+export const API_DOCS_UPDATED = "2026-12-14";
 
 /** ใหม่สุดอยู่บน · เวอร์ชัน: ต่อท้ายเส้นใหม่/ฟิลด์ใหม่ = minor · เปลี่ยนรูปแบบที่ของเดิมพัง = major */
 export const API_CHANGELOG: { date: string; version: string; changes: string[] }[] = [
+  {
+    date: "2026-12-14",
+    version: "5.0.0",
+    changes: [
+      "**ลงเวลา/ประเมินฝึกงานยึดผู้สมัคร ไม่ใช่ JR** — `id` ของ `trainee-checkins/{id}` / `trainee-evals/{id}` เปลี่ยนเป็น `<applicationId>:<YYYY-MM-DD>` (ของเดิม `<requisitionId>:…` ย้ายแล้ว) · แถวเพิ่ม `applicationId` (`requisitionId` = JR ตอนนั้น) · `GET /api/recruitment/public/train` `id` = ใบสมัคร + เพิ่ม `requisitionId` · session ไม่หลุดเมื่อ RC ย้าย JR",
+    ],
+  },
   {
     date: "2026-12-07",
     version: "4.16.0",
@@ -629,7 +636,7 @@ export const API_GROUPS: ApiGroup[] = [
     id: "trainee-evals",
     title: "แบบประเมินฝึกงานรายวัน",
     description:
-      "แทน Google Form “รายงานผลการฝึกงานประจำวัน” — **ลิงก์เดียว** `/recruitment/train`: เลือกชื่อ → ยืนยันวันเกิด → ลงเวลา (เซลฟี่ + GPS) → ฝึกเสร็จ → ประเมิน (ย้อนหลังได้) · ผูกกับ**คำขอสรรหา** (`requisitionId`) · ส่งวันละหนึ่งใบ (ส่งซ้ำ = แก้) · ระดับ `ok` / `watch` / `contact` คิดตอนบันทึก · ชุดคำถามมีเวอร์ชัน คำตอบเก็บ `formVersion` + `snapshot`",
+      "แทน Google Form “รายงานผลการฝึกงานประจำวัน” — **ลิงก์เดียว** `/recruitment/train`: เลือกชื่อ → ยืนยันวันเกิด → ลงเวลา (เซลฟี่ + GPS) → ฝึกเสร็จ → ประเมิน (ย้อนหลังได้) · ผูกกับ**ผู้สมัคร** (`applicationId` — ย้าย JR แล้วประวัติตามคนไป) · ส่งวันละหนึ่งใบ (ส่งซ้ำ = แก้) · ระดับ `ok` / `watch` / `contact` คิดตอนบันทึก · ชุดคำถามมีเวอร์ชัน คำตอบเก็บ `formVersion` + `snapshot`",
     endpoints: [
       {
         method: "GET",
@@ -637,7 +644,7 @@ export const API_GROUPS: ApiGroup[] = [
         summary: "รายชื่อคนฝึกงานให้เลือกชื่อ",
         description: "ไม่ต้องล็อกอิน · เฉพาะคนขั้นฝึกงานที่มีใบสมัครผูก · ไม่มีเบอร์/รหัส/วันเกิด · cache 60 วินาที",
         access: "public",
-        response: "{ people: [{ id, name, nickname, plant }] }",
+        response: "{ people: [{ id, requisitionId, name, nickname, plant }] }  — id = applicationId",
       },
       {
         method: "POST",
@@ -646,7 +653,7 @@ export const API_GROUPS: ApiGroup[] = [
         description: "เทียบวันเกิดในใบสมัคร · ผิด 5 ครั้ง/15 นาที/คน = ล็อก · session ใช้ได้จนพ้นขั้นฝึกงาน",
         access: "public",
         params: [
-          { name: "id", in: "body", type: "string", required: true, desc: "requisitionId จากรายชื่อ" },
+          { name: "id", in: "body", type: "string", required: true, desc: "id จากรายชื่อ (applicationId · requisitionId เดิมก็รับ)" },
           { name: "birthDate", in: "body", type: "YYYY-MM-DD", required: true, desc: "ค.ศ." },
         ],
         response: "{ session }",
@@ -712,19 +719,19 @@ export const API_GROUPS: ApiGroup[] = [
         description: "วันที่คนขับลืม = แถวใหม่ไม่มีรูป/GPS · แถวที่คนขับลงเอง = แก้เวลา (รูป/GPS เดิมอยู่) · `end` ว่าง = ยังไม่เสร็จ (วันนี้เท่านั้น)",
         access: "login",
         params: [
-          P("id", "`<requisitionId>:<YYYY-MM-DD>` (encode `:`)"),
+          P("id", "`<applicationId>:<YYYY-MM-DD>` (encode `:`)"),
           { name: "start", in: "body", type: "HH:MM", required: true, desc: "เวลาไทย" },
           { name: "end", in: "body", type: "HH:MM | \"\"", desc: "ว่าง = ยังไม่เสร็จ (วันนี้)" },
           { name: "note", in: "body", type: "string", required: true, desc: "เหตุผล" },
         ],
-        response: "{ id, requisitionId, date, source, startAt, endAt, endAuto, startGeo, endGeo, photoUrl, photoPurgedAt, rc }",
+        response: "{ id, applicationId, requisitionId, date, source, startAt, endAt, endAuto, startGeo, endGeo, photoUrl, photoPurgedAt, rc }",
       },
       {
         method: "DELETE",
         path: "/api/recruitment/trainee-checkins/{id}",
         summary: "ลบการลงเวลา (รวมเซลฟี่) ให้ลงใหม่",
         access: "login",
-        params: [P("id", "`<requisitionId>:<YYYY-MM-DD>`")],
+        params: [P("id", "`<applicationId>:<YYYY-MM-DD>`")],
         response: "{ ok: true }",
       },
       {
@@ -735,7 +742,7 @@ export const API_GROUPS: ApiGroup[] = [
         access: "login",
         params: [{ name: "month", in: "query", type: "YYYY-MM", desc: "ไม่ส่ง = เดือนปัจจุบัน" }],
         response:
-          "{ month, from, formVersion, evals: [{ id, requisitionId, drivercode, date, trainingDay, formVersion, snapshot, answers, level, flags, source, submittedAt, editCount, ack }], checkins: [{ id, requisitionId, date, source, startAt, endAt, endAuto, startGeo, endGeo, photoUrl, photoPurgedAt, rc }] }",
+          "{ month, from, formVersion, evals: [{ id, applicationId, requisitionId, drivercode, date, trainingDay, formVersion, snapshot, answers, level, flags, source, submittedAt, editCount, ack }], checkins: [{ id, applicationId, requisitionId, date, source, startAt, endAt, endAuto, startGeo, endGeo, photoUrl, photoPurgedAt, rc }] }",
       },
       {
         method: "PATCH",
@@ -743,7 +750,7 @@ export const API_GROUPS: ApiGroup[] = [
         summary: "ติดตามแล้ว / เปิดธงกลับ",
         access: "login",
         params: [
-          P("id", "`<requisitionId>:<YYYY-MM-DD>` (encode `:`)"),
+          P("id", "`<applicationId>:<YYYY-MM-DD>` (encode `:`)"),
           { name: "ack", in: "body", type: "{ note } | null", required: true, desc: "`null` = เปิดธงกลับ" },
         ],
         response: "คำตอบหนึ่งใบ (รูปเดียวกับใน GET)",

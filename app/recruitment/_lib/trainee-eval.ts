@@ -99,6 +99,9 @@ export interface EvalSnapshotQuestion {
 /** คำตอบหนึ่งวันตามที่หน้าจอแอดมินเห็น (`GET /api/recruitment/trainee-evals`) */
 export interface EvalRecord {
   id: string;
+  /** key ของคน (Bew 14 ธ.ค. 2569) · ว่าง = แถวนำเข้าเก่าที่หาใบสมัครไม่เจอ */
+  applicationId: string;
+  /** JR ตอนส่ง — ข้อมูลประกอบ */
   requisitionId: string;
   drivercode: string;
   date: string;
