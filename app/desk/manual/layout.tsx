@@ -1,6 +1,6 @@
 import { AppShell } from "@/components/shell/app-shell";
 import { getDeskIdentity } from "@/lib/auth/session";
-import { getHiddenMenuIds } from "@/lib/menu-permissions";
+import { getShellHiddenMenus } from "@/lib/page-data/shell";
 
 import { ManualNav } from "./_components/manual-nav";
 
@@ -9,7 +9,7 @@ import { ManualNav } from "./_components/manual-nav";
  * (หน้านี้ไม่อยู่ในกลุ่มงานใด `AppShell` จึงใช้ `fallback`) · เข้าจากปุ่ม “คู่มือ” บนหน้า Home
  */
 export default async function ManualLayout({ children }: LayoutProps<"/desk/manual">) {
-  const [identity, hidden] = await Promise.all([getDeskIdentity(), getHiddenMenuIds()]);
+  const [identity, hidden] = await Promise.all([getDeskIdentity(), getShellHiddenMenus()]);
 
   return (
     <AppShell

@@ -1,10 +1,7 @@
 import { headers } from "next/headers";
 
 import { DataError } from "@/components/ui/data-error";
-import { readSessionUser } from "@/lib/auth/session";
-import { canAccessMenuStrict } from "@/lib/menu-permissions";
-import { listVehicles } from "@/lib/parking/store";
-import { PARKING_ADMIN, siteFromText } from "@/lib/parking/types";
+import { loadPageData } from "@/lib/page-data/fetch";
 import { guessDesktop } from "@/lib/viewport";
 
 import { ParkingView } from "./_components/parking-view";
@@ -23,20 +20,16 @@ export const dynamic = "force-dynamic";
  * ได้จากปุ่มบนแถบบน · คนอื่น = “บัตรจอดของฉัน” เท่านั้น · ดู `lib/parking/types.ts`
  */
 export default async function ParkingPage() {
-  const [user, admin, initialDesktop, h] = await Promise.all([
-    readSessionUser(),
-    canAccessMenuStrict(PARKING_ADMIN),
-    guessDesktop(),
-    headers(),
-  ]);
+  const [initialDesktop, h] = await Promise.all([guessDesktop(), headers()]);
   // origin ของลิงก์ใน QR — เว็บที่เปิดอยู่ตอนนี้ (prod = โดเมนจริง · dev = localhost)
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
   const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
   const qrOrigin = host ? `${proto}://${host}` : "";
-  let vehicles;
+  let data;
   try {
-    // กรองตามสิทธิ์ที่เซิร์ฟเวอร์ — ผู้ใช้ทั่วไปไม่ได้รับข้อมูลรถของคนอื่นมาถึงเบราว์เซอร์เลย
-    vehicles = await listVehicles({ employeeId: user?.employeeId ?? "", admin });
+    // ทะเบียนรถ + สิทธิ์ผู้ดูแล + ตัวผู้ใช้ มาจาก backend (`loadParking` ใน `lib/page-data/desk.ts`) — กรองตามสิทธิ์
+    // ที่นั่น ผู้ใช้ทั่วไปไม่ได้รับข้อมูลรถของคนอื่นมาถึงเบราว์เซอร์เลย
+    data = await loadPageData("parking");
   } catch (err) {
     return (
       <DataError
@@ -48,16 +41,11 @@ export default async function ParkingPage() {
   }
   return (
     <ParkingView
-      vehicles={vehicles}
+      vehicles={data.vehicles}
       qrOrigin={qrOrigin}
-      admin={admin}
+      admin={data.admin}
       initialDesktop={initialDesktop}
-      me={{
-        employeeId: user?.employeeId ?? "",
-        name: user?.name ?? "",
-        department: user?.department ?? "",
-        site: siteFromText(user?.site),
-      }}
+      me={data.me}
     />
   );
 }

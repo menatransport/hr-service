@@ -4,7 +4,7 @@ import { IdentityProvider } from "@/components/auth/identity-provider";
 import { MenuAccessProvider } from "@/components/auth/menu-access-provider";
 import { WelcomeToast } from "@/components/auth/welcome-toast";
 import { getDeskIdentity } from "@/lib/auth/session";
-import { getHiddenMenuIds } from "@/lib/menu-permissions";
+import { getShellHiddenMenus } from "@/lib/page-data/shell";
 
 /**
  * ชั้นนอกของหน้าหลัก (`/home`) — ตัวตนผู้ใช้กับ toast ต้อนรับเท่านั้น ไม่มีเชลล์
@@ -17,7 +17,7 @@ import { getHiddenMenuIds } from "@/lib/menu-permissions";
  * ได้ เพราะเป็นของ `/home` เท่านั้น ไม่กระทบการ “บิน” ของเมนูไปเป็นแถบข้างใต้ `/desk`
  */
 export default async function HomeLayout({ children }: LayoutProps<"/home">) {
-  const [identity, hidden] = await Promise.all([getDeskIdentity(), getHiddenMenuIds()]);
+  const [identity, hidden] = await Promise.all([getDeskIdentity(), getShellHiddenMenus()]);
 
   return (
     <IdentityProvider identity={identity}>

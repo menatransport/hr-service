@@ -1,7 +1,6 @@
 import { RecordCaseView } from "@/components/desk/record-case-view";
 import { DataError } from "@/components/ui/data-error";
-import { listRecordCases } from "@/lib/record-cases";
-import { listRecordCategories } from "@/lib/record-categories";
+import { loadPageData } from "@/lib/page-data/fetch";
 import type { RecordCase, RecordCategory } from "@/lib/record-case-flow";
 
 export const metadata = { title: "บันทึกเคส" };
@@ -17,7 +16,7 @@ export default async function RecordCasesPage(props: PageProps<"/desk/record-cas
   let error: string | null = null;
 
   try {
-    [records, categories] = await Promise.all([listRecordCases(), listRecordCategories()]);
+    ({ records, categories } = await loadPageData("record-cases"));
   } catch (err) {
     // ต่อฐานข้อมูลไม่ได้ต้องบอกให้ชัด — หน้าว่างจะถูกอ่านเป็น “ยังไม่มีเคส”
     error = err instanceof Error ? err.message : "โหลดบันทึกเคสไม่สำเร็จ";

@@ -1,7 +1,7 @@
 import { SurveyView } from "@/components/desk/survey-view";
 import { DataError } from "@/components/ui/data-error";
-import { listSurveyResponses } from "@/lib/newyear-survey";
-import { DEFAULT_SURVEY_ID, type SurveyResponse } from "@/lib/survey-forms";
+import { loadPageData } from "@/lib/page-data/fetch";
+import type { SurveyResponse } from "@/lib/survey-forms";
 
 export const metadata = { title: "แบบสอบถาม" };
 
@@ -13,7 +13,7 @@ export default async function SurveyPage() {
   let error: string | null = null;
 
   try {
-    responses = await listSurveyResponses(DEFAULT_SURVEY_ID);
+    ({ responses } = await loadPageData("survey"));
   } catch (err) {
     // ต่อฐานข้อมูลไม่ได้ต้องบอกให้ชัด — หน้าว่างจะถูกอ่านเป็น “ยังไม่มีใครตอบ”
     error = err instanceof Error ? err.message : "โหลดผลแบบสอบถามไม่สำเร็จ";

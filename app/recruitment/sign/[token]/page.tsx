@@ -3,7 +3,8 @@ import { Link2Off } from "lucide-react";
 
 import { PublicShell } from "@/app/recruitment/_components/public-shell";
 import { SignPortal } from "@/app/recruitment/_components/sign-portal";
-import { loadSignPortal, type SignPortalData } from "@/app/recruitment/_lib/sign-link-store";
+import type { SignPortalData } from "@/app/recruitment/_lib/sign-link-store";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 /**
  * หน้าลงนามเอกสารของผู้สมัคร — เปิดจากลิงก์ที่ฝ่ายบุคคลส่งให้ **ไม่ต้องเข้าสู่ระบบ**
@@ -26,7 +27,7 @@ export default async function SignPage({ params }: { params: Promise<{ token: st
   let data: SignPortalData | null = null;
   let failed = false;
   try {
-    data = await loadSignPortal(token);
+    ({ data } = await loadPageData("sign", { token }));
   } catch (err) {
     console.error("[sign] โหลดหน้าลงนามไม่สำเร็จ —", err);
     failed = true;

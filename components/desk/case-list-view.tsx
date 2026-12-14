@@ -3,7 +3,8 @@ import { MasterButton } from "@/components/desk/master-modal";
 import { NewCaseButton } from "@/components/desk/new-case-modal";
 import { PageHead } from "@/components/desk/page-head";
 import { DataError } from "@/components/ui/data-error";
-import { dataErrorMessage, getCases } from "@/lib/cases";
+import { dataErrorMessage } from "@/lib/cases";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 /**
  * คิวเคสทั้งหมด — ใช้ทั้งที่ `/desk` และเป็นฉากหลังของ `/desk/cases/[id]`
@@ -21,7 +22,7 @@ export async function CaseListView({
 } = {}) {
   let cases;
   try {
-    cases = await getCases();
+    ({ cases } = await loadPageData("cases"));
   } catch (err) {
     return (
       <div className="flex flex-col gap-5 animate-rise">

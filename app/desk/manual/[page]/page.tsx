@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowUpRight, Lock, TriangleAlert } from "lucide-react";
 
-import { getHiddenMenuIds } from "@/lib/menu-permissions";
+import { getShellHiddenMenus } from "@/lib/page-data/shell";
 
 import { ButtonList, PointList } from "../_components/bullets";
 import { CardViews } from "../_components/card-views";
@@ -24,7 +24,7 @@ const TONE: Record<Tone, string> = {
 
 export async function generateMetadata(props: PageProps<"/desk/manual/[page]">) {
   const { page } = await props.params;
-  const entry = manualEntries(new Set(await getHiddenMenuIds())).find((e) => e.item.id === page);
+  const entry = manualEntries(new Set(await getShellHiddenMenus())).find((e) => e.item.id === page);
   return { title: entry ? `คู่มือ · ${entry.item.label}` : "คู่มือการใช้งาน" };
 }
 
@@ -34,7 +34,7 @@ export async function generateMetadata(props: PageProps<"/desk/manual/[page]">) 
  */
 export default async function ManualPage(props: PageProps<"/desk/manual/[page]">) {
   const { page } = await props.params;
-  const hidden = new Set(await getHiddenMenuIds());
+  const hidden = new Set(await getShellHiddenMenus());
   const entry = manualEntries(hidden).find((e) => e.item.id === page);
   if (!entry) notFound();
 

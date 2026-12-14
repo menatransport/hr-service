@@ -3,11 +3,8 @@ import { notFound } from "next/navigation";
 import { EmployeeProfile } from "@/components/desk/employee-profile";
 import { PageHead } from "@/components/desk/page-head";
 import { DataError } from "@/components/ui/data-error";
-import {
-  employeeErrorMessage,
-  getEmployee,
-  getTeammates,
-} from "@/lib/employees";
+import { employeeErrorMessage } from "@/lib/employees";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 /**
  * ข้อมูลพนักงานรายคน — `id` คือ **รหัสพนักงาน** ตรง ๆ (`/desk/employee/10234`)
@@ -19,7 +16,7 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata(props: PageProps<"/desk/employee/[id]">) {
   const { id } = await props.params;
   try {
-    const employee = await getEmployee(id);
+    const { employee } = await loadPageData("employee", { id });
     return { title: employee ? employee.name : "ไม่พบพนักงาน" };
   } catch {
     // API ล่ม — หน้ายังขึ้น `DataError` ได้ ชื่อแท็บจึงไม่ควรพาลพังไปด้วย
@@ -32,9 +29,10 @@ export default async function DeskEmployeeDetailPage(
 ) {
   const { id } = await props.params;
 
-  let employee;
+  /* ข้อมูลมาจาก backend (ยิงครั้งเดียวกับ `generateMetadata`) — ดู `loadEmployee` ใน `lib/page-data/desk.ts` */
+  let data;
   try {
-    employee = await getEmployee(id);
+    data = await loadPageData("employee", { id });
   } catch (err) {
     return (
       <div className="flex flex-col gap-5 animate-rise">
@@ -48,9 +46,7 @@ export default async function DeskEmployeeDetailPage(
   }
 
   // ยิงผ่านแล้วแต่ไม่มีรหัสนี้ในสมุดรายชื่อ = 404 จริง ไม่ใช่ความผิดพลาดของ API
-  if (!employee) notFound();
+  if (!data.employee) notFound();
 
-  const teammates = await getTeammates(employee);
-
-  return <EmployeeProfile employee={employee} teammates={teammates} />;
+  return <EmployeeProfile employee={data.employee} teammates={data.teammates} />;
 }

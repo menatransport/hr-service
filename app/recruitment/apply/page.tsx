@@ -3,10 +3,9 @@ import type { Metadata } from "next";
 import { ApplyFlow } from "@/app/recruitment/_components/apply-flow";
 import { PublicShell } from "@/app/recruitment/_components/public-shell";
 import { DataError } from "@/components/ui/data-error";
-import { listDocSlots } from "@/app/recruitment/_lib/doc-slots";
 import type { DocSlot } from "@/app/recruitment/_lib/form";
-import { listActiveQuestions } from "@/app/recruitment/_lib/questions";
 import type { Question } from "@/app/recruitment/_lib/types";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 /**
  * ฟอร์มสมัครงาน — ด่านยินยอม PDPA แล้วตามด้วยห้าขั้น
@@ -37,7 +36,7 @@ export default async function ApplyPage() {
   let error: string | null = null;
 
   try {
-    [questions, docSlots] = await Promise.all([listActiveQuestions(), listDocSlots()]);
+    ({ questions, docSlots } = await loadPageData("apply"));
   } catch (err) {
     error = err instanceof Error ? err.message : "เชื่อมต่อฐานข้อมูลไม่สำเร็จ";
   }

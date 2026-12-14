@@ -1,7 +1,8 @@
 import { EmployeeDirectory } from "@/components/desk/employee-directory";
 import { PageHead } from "@/components/desk/page-head";
 import { DataError } from "@/components/ui/data-error";
-import { employeeErrorMessage, getEmployees } from "@/lib/employees";
+import { employeeErrorMessage } from "@/lib/employees";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 /**
  * หน้าค้นหาข้อมูลพนักงาน — ดึงสมุดรายชื่อทั้งบริษัทจาก `GET /users` ครั้งเดียว
@@ -16,7 +17,7 @@ import { employeeErrorMessage, getEmployees } from "@/lib/employees";
 export async function EmployeeDirectoryView() {
   let employees;
   try {
-    employees = await getEmployees();
+    ({ employees } = await loadPageData("employees"));
   } catch (err) {
     return (
       <div className="flex flex-col gap-6 animate-rise">

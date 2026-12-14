@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { PageHead } from "@/components/desk/page-head";
 import { DataError } from "@/components/ui/data-error";
 import { ResignReasonsView } from "@/app/recruitment/_components/admin/resign-reasons-view";
-import { getResignMaster } from "@/app/recruitment/_lib/resign-reasons/store";
+import { loadPageData } from "@/lib/page-data/fetch";
 import type { ResignMaster } from "@/app/recruitment/_lib/resign-reasons/types";
 
 /**
@@ -24,7 +24,7 @@ export default async function ResignReasonsPage() {
   let error: string | null = null;
 
   try {
-    master = await getResignMaster();
+    ({ master } = await loadPageData("resign-reasons"));
   } catch (err) {
     error = err instanceof Error ? err.message : "เชื่อมต่อฐานข้อมูลไม่สำเร็จ";
   }

@@ -14,6 +14,26 @@ import { DRIVER_SITE_COOKIE } from "@/app/recruitment/_lib/drivers/types";
 import { cancelRights, withCancelRights } from "@/app/recruitment/_lib/requisitions/cancel-rights";
 import { getHub } from "@/app/recruitment/_lib/requisitions/onboarding-store";
 import { onboardingViewer, pickRecruitSite, visibleRecruitSites } from "@/app/recruitment/_lib/sites";
+import {
+  loadActivity,
+  loadCase,
+  loadCases,
+  loadDriverLeave,
+  loadEmployee,
+  loadEmployees,
+  loadParking,
+  loadRecordCases,
+  loadShell,
+  loadSurvey,
+} from "@/lib/page-data/desk";
+import { loadApply, loadEvalLink, loadSign } from "@/lib/page-data/public";
+import {
+  loadDocuments,
+  loadDriverProfile,
+  loadQuestions,
+  loadResignReasons,
+  loadTrucks,
+} from "@/lib/page-data/recruitment";
 
 /**
  * ข้อมูลทั้งหมดของหน้าหนัก ๆ ที่เคยอ่าน DB ตรงจาก server component บน Vercel (14 ธ.ค. 2569)
@@ -98,14 +118,40 @@ export async function loadRentals(q: URLSearchParams) {
   return { board, monthTotals };
 }
 
-/** `page` ใน `/api/page-data/[page]` → ตัวโหลด + path ของหน้า (สิทธิ์เมนูเช็คจาก path เดียวกับ `MenuGuard`) */
+/**
+ * `page` ใน `/api/page-data/[page]` → ตัวโหลด + ด่านของหน้านั้น
+ * - `menu` = ต้องล็อกอิน + เมนูของ `path` ไม่ถูกซ่อน (ด่านเดียวกับ `MenuGuard` — หน้าเปิดไม่ได้ ข้อมูลก็ไม่ส่ง)
+ * - `login` = ต้องล็อกอินอย่างเดียว (กรอบหน้า — ไม่ผูกกับเมนูไหน)
+ * - `public` = หน้าที่คนนอกเปิดได้อยู่แล้ว (ฟอร์มสมัคร · ลิงก์ลงนาม/ประเมิน) — ด่านอยู่ที่ token ในตัวโหลดเอง
+ */
 export const PAGE_LOADERS = {
-  candidates: { path: "/recruitment/admin/candidates", load: loadCandidates },
-  onboarding: { path: "/recruitment/admin/onboarding", load: loadOnboarding },
-  drivers: { path: "/recruitment/admin/drivers", load: loadDrivers },
-  dashboard: { path: "/recruitment/admin/dashboard", load: loadDashboard },
-  rentals: { path: "/desk/rentals", load: loadRentals },
-} as const;
+  candidates: { access: "menu", path: "/recruitment/admin/candidates", load: loadCandidates },
+  onboarding: { access: "menu", path: "/recruitment/admin/onboarding", load: loadOnboarding },
+  drivers: { access: "menu", path: "/recruitment/admin/drivers", load: loadDrivers },
+  dashboard: { access: "menu", path: "/recruitment/admin/dashboard", load: loadDashboard },
+  rentals: { access: "menu", path: "/desk/rentals", load: loadRentals },
+  documents: { access: "menu", path: "/recruitment/admin/documents", load: loadDocuments },
+  "driver-profile": { access: "menu", path: "/recruitment/admin/drivers", load: loadDriverProfile },
+  questions: { access: "menu", path: "/recruitment/admin/questions", load: loadQuestions },
+  "resign-reasons": { access: "menu", path: "/recruitment/admin/settings/resign-reasons", load: loadResignReasons },
+  trucks: { access: "menu", path: "/recruitment/admin/trucks", load: loadTrucks },
+  cases: { access: "menu", path: "/desk/cases", load: loadCases },
+  case: { access: "menu", path: "/desk/cases", load: loadCase },
+  activity: { access: "menu", path: "/desk/activity", load: loadActivity },
+  employees: { access: "menu", path: "/desk/employee", load: loadEmployees },
+  employee: { access: "menu", path: "/desk/employee", load: loadEmployee },
+  "record-cases": { access: "menu", path: "/desk/record-cases", load: loadRecordCases },
+  survey: { access: "menu", path: "/desk/survey", load: loadSurvey },
+  parking: { access: "menu", path: "/desk/parking", load: loadParking },
+  "driver-leave": { access: "menu", path: "/desk/driver-leave", load: loadDriverLeave },
+  shell: { access: "login", path: null, load: loadShell },
+  apply: { access: "public", path: null, load: loadApply },
+  sign: { access: "public", path: null, load: loadSign },
+  "eval-link": { access: "public", path: null, load: loadEvalLink },
+} as const satisfies Record<
+  string,
+  { access: "menu" | "login" | "public"; path: string | null; load: (q: URLSearchParams) => Promise<unknown> }
+>;
 
 export type PageName = keyof typeof PAGE_LOADERS;
 export type PageData<P extends PageName> = Awaited<ReturnType<(typeof PAGE_LOADERS)[P]["load"]>>;

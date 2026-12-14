@@ -28,6 +28,7 @@ import { DriverProfileEdit } from "@/app/recruitment/_components/admin/driver-pr
 import { DriverProfileTabs } from "@/app/recruitment/_components/admin/driver-profile-tabs";
 import { CriminalRecordPanel } from "@/app/recruitment/_components/admin/criminal-record";
 import { DriverRental } from "@/app/recruitment/_components/admin/driver-rental";
+import type { DriverStayRow } from "@/lib/rentals/store";
 import { DriverStatusControl } from "@/app/recruitment/_components/admin/driver-status-control";
 import { ExitInterviewButton } from "@/app/recruitment/_components/admin/exit-interview-button";
 import { DriverTraining } from "@/app/recruitment/_components/admin/driver-training";
@@ -76,6 +77,7 @@ export function DriverProfile({
   canEdit,
   hr,
   docSource,
+  stays,
 }: {
   driver: DriverRecord;
   /** ใบสมัคร + คำขอสรรหาของรหัสนี้ — เอกสาร HR (แท็บเอกสาร) กับแท็บข้อมูลฝึกงาน */
@@ -93,6 +95,8 @@ export function DriverProfile({
    * · `null` = ไม่มีใบสมัคร/ไม่มีสิทธิ์ ใช้กล่องแก้ทะเบียนแบบเดิม
    */
   docSource?: DriverDocSource | null;
+  /** ห้องพักบริษัทของคนนี้ (`getStaysOfDriver`) — `null` = อ่านไม่สำเร็จ */
+  stays: DriverStayRow[] | null;
 }) {
   const expiry = licenseState(driver.licenseDaysLeft);
   const idCardState = expiryState(driver.idCardDaysLeft);
@@ -335,7 +339,7 @@ export function DriverProfile({
               </Section>
 
               <Section title="ห้องพักบริษัท" note="อัปเดตตามเมนูจัดการห้องเช่า">
-                <DriverRental drivercode={driver.drivercode} />
+                <DriverRental rows={stays} />
               </Section>
             </div>
           </div>

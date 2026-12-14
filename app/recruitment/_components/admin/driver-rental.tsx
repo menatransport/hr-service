@@ -2,21 +2,17 @@ import Link from "next/link";
 import { ArrowUpRight, BedDouble, Building2, CalendarDays, MapPin, Phone, Wallet } from "lucide-react";
 
 import { SOON } from "@/lib/modules";
-import { getStaysOfDriver } from "@/lib/rentals/store";
 import { LIVING_WITH_LABEL, PAY_MODE_LABEL, daysBetween, payModeShort, stayLength, thaiDate } from "@/lib/rentals/types";
+import type { DriverStayRow } from "@/lib/rentals/store";
 import { todayInBangkok } from "@/app/recruitment/_lib/drivers/registry";
 
 /**
  * ส่วน “ห้องพักบริษัท” บนหน้าประวัติ พจส. — **อ่านสดจากเมนูจัดการห้องเช่า** (`rental_stays` ด้วย `drivercode`)
  * ไม่มีข้อมูลห้องเก็บซ้ำในทะเบียน · ย้ายห้อง/ย้ายออกที่หน้าห้องเช่าแล้วหน้านี้ตามเอง
+ * · `rows` = `getStaysOfDriver()` ที่ตัวโหลด `driver-profile` อ่านมาให้แล้ว · `null` = อ่านไม่สำเร็จ
  */
-export async function DriverRental({ drivercode }: { drivercode: string }) {
-  let rows: Awaited<ReturnType<typeof getStaysOfDriver>>;
-  try {
-    rows = await getStaysOfDriver(drivercode);
-  } catch {
-    return <p className="text-13 text-mut">อ่านข้อมูลห้องเช่าไม่สำเร็จ — ลองรีเฟรชอีกครั้ง</p>;
-  }
+export function DriverRental({ rows }: { rows: DriverStayRow[] | null }) {
+  if (!rows) return <p className="text-13 text-mut">อ่านข้อมูลห้องเช่าไม่สำเร็จ — ลองรีเฟรชอีกครั้ง</p>;
 
   const today = todayInBangkok();
   const current = rows.find((r) => !r.stay.checkOut || r.stay.checkOut >= today);

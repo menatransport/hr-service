@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 
 import { DataError } from "@/components/ui/data-error";
 import { TruckStatusView } from "@/app/recruitment/_components/admin/truck-status-view";
-import { getTruckBoard, type TruckBoard } from "@/app/recruitment/_lib/drivers/truck-status";
+import type { TruckBoard } from "@/app/recruitment/_lib/drivers/truck-status";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 /**
  * สถานะรถ — รถทุกคันของบริษัท + คนขับประจำวันนี้ + งานซ่อม ในหน้าเดียว
@@ -22,7 +23,7 @@ export default async function TruckStatusPage() {
   let error: string | null = null;
 
   try {
-    board = await getTruckBoard();
+    ({ board } = await loadPageData("trucks"));
   } catch (err) {
     error = err instanceof Error ? err.message : "เชื่อมต่อฐานข้อมูลไม่สำเร็จ";
   }

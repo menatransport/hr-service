@@ -1,7 +1,8 @@
 import { ActivityLog } from "@/components/desk/activity-log";
 import { PageHead } from "@/components/desk/page-head";
 import { DataError } from "@/components/ui/data-error";
-import { activityErrorMessage, getActivity } from "@/lib/activity";
+import { activityErrorMessage } from "@/lib/activity";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 const SUBTITLE =
   "บันทึกทุกครั้งที่มีคนทำอะไรกับคำร้อง — แจ้งเรื่อง มอบหมาย อนุมัติ ปฏิเสธ ปิด และลบ · รวมคำร้องที่ถูกลบไปแล้วด้วย";
@@ -16,7 +17,7 @@ const SUBTITLE =
 export async function ActivityView() {
   let entries;
   try {
-    entries = await getActivity();
+    ({ entries } = await loadPageData("activity"));
   } catch (err) {
     return (
       <div className="flex flex-col gap-6 animate-rise">

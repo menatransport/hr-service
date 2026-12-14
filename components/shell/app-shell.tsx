@@ -5,7 +5,7 @@ import { MenuAccessProvider, MenuGuard } from "@/components/auth/menu-access-pro
 import { ShellHeader } from "@/components/shell/shell-header";
 import { SIDEBAR_COOKIE, ShellSidebar } from "@/components/shell/shell-sidebar";
 import type { ShellUser } from "@/components/shell/user-menu";
-import { getHiddenMenuIds } from "@/lib/menu-permissions";
+import { getShellHiddenMenus } from "@/lib/page-data/shell";
 
 /**
  * เชลล์ของหน้าในทั้งระบบ (`/desk/*` · `/recruitment/admin/*` · `/payroll/*`) — สไตล์ menaIT V.2
@@ -36,7 +36,7 @@ export async function AppShell({
   systemLabel?: string;
   children: React.ReactNode;
 }) {
-  const [jar, hidden] = await Promise.all([cookies(), getHiddenMenuIds()]);
+  const [jar, hidden] = await Promise.all([cookies(), getShellHiddenMenus()]);
   // ค่าเริ่มต้นย่อเป็นไอคอน (5 พ.ย. 2026 · Bew) — กางเต็มเฉพาะคนที่กดขยายเอง (คุกกี้ "full")
   const rail = jar.get(SIDEBAR_COOKIE)?.value !== "full";
 

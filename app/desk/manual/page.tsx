@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { PageHead } from "@/components/desk/page-head";
-import { getHiddenMenuIds } from "@/lib/menu-permissions";
+import { getShellHiddenMenus } from "@/lib/page-data/shell";
 
 import { Rich } from "./_components/rich";
 import { CHANGELOG, GLOSSARY, MANUAL_EDITION, lastUpdated } from "./_lib/manual";
@@ -11,7 +11,7 @@ export const metadata = { title: "คู่มือการใช้งาน"
 
 /** หน้ารวมคู่มือ — การ์ดของเมนูที่ผู้ใช้เห็น + ตัวย่อที่ใช้บ่อย + ประวัติการปรับปรุง (เฉพาะเมนูที่เห็นเช่นกัน) */
 export default async function ManualIndexPage() {
-  const hidden = new Set(await getHiddenMenuIds());
+  const hidden = new Set(await getShellHiddenMenus());
   const entries = manualEntries(hidden);
   const labelOf = new Map(entries.map((e) => [e.item.id, e.item.label]));
   const changes = CHANGELOG.map((v) => ({ ...v, items: v.items.filter(([id]) => labelOf.has(id)) })).filter(

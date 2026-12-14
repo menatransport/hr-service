@@ -1,16 +1,9 @@
 import { notFound } from "next/navigation";
 
 import { DriverProfile } from "@/app/recruitment/_components/admin/driver-profile";
-import {
-  DRIVER_PROFILE_TABS,
-  withoutDocsTab,
-  type DriverProfileTab,
-} from "@/app/recruitment/_lib/drivers/types";
+import { DRIVER_PROFILE_TABS, type DriverProfileTab } from "@/app/recruitment/_lib/drivers/types";
 import { DataError } from "@/components/ui/data-error";
-import { canAccessMenu } from "@/lib/menu-permissions";
-import { getDriverProfile } from "@/app/recruitment/_lib/drivers/registry";
-import { getDriverHrLink } from "@/app/recruitment/_lib/drivers/driver-hr";
-import { getDriverDocSource, getRegistryDocSource } from "@/app/recruitment/_lib/drivers/application-registry";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 /**
  * ประวัติคนขับรายคน — `code` คือ `drivercode` ตรง ๆ
@@ -26,10 +19,9 @@ export async function generateMetadata(
 ) {
   const { code } = await props.params;
   try {
-    const driver = await getDriverProfile(decodeURIComponent(code));
+    const { driver } = await loadPageData("driver-profile", { code: decodeURIComponent(code) });
     return { title: driver?.name || "ไม่พบคนขับรายนี้" };
   } catch {
-    // ฐานข้อมูลล่ม — หน้ายังขึ้น `DataError` ได้ ชื่อแท็บไม่ควรพาลพังไปด้วย
     return { title: "ประวัติคนขับ" };
   }
 }
@@ -38,17 +30,12 @@ export default async function DriverProfilePage(
   props: PageProps<"/recruitment/admin/drivers/[code]">,
 ) {
   const { code } = await props.params;
-
-  /* สิทธิ์ย่อย “↳ ประวัติ” ตั้งที่ /desk/permissions — ไม่มีสิทธิ์ก็เข้าดูได้ (Bew 6 พ.ย. 2569)
-     แต่อ่านอย่างเดียว และไม่เห็นข้อมูลแท็บเอกสาร (ตัดทิ้งตั้งแต่ตรงนี้ ไม่ส่งลง browser) */
-  const canEdit = await canAccessMenu("registry-profile");
-
-  const drivercode = decodeURIComponent(code);
-  /* ฝั่งสรรหา (ใบสมัคร + คำขอ JR) อ่านพร้อมกัน — พังเองไม่ล้มหน้า (`getDriverHrLink` กลืน error) */
-  const hrLink = getDriverHrLink(drivercode);
-  let driver;
+  /* สิทธิ์ย่อย “↳ ประวัติ” ไม่มี = อ่านอย่างเดียว ไม่เห็นข้อมูลแท็บเอกสาร (ตัดทิ้งในตัวโหลดแล้ว ไม่ส่งลง browser)
+     · ข้อมูลทั้งชุด (ประวัติ · ฝั่งสรรหา · เอกสาร · ห้องพัก) มาจาก backend — ดู `loadDriverProfile` ใน `lib/page-data/recruitment.ts`
+     · ยิงครั้งเดียวกับ `generateMetadata` (cache ต่อคำขอ) */
+  let data;
   try {
-    driver = await getDriverProfile(drivercode);
+    data = await loadPageData("driver-profile", { code: decodeURIComponent(code) });
   } catch (err) {
     return (
       <div className="mx-auto max-w-xl animate-rise py-6">
@@ -60,33 +47,19 @@ export default async function DriverProfilePage(
       </div>
     );
   }
-
-  // อ่านฐานข้อมูลผ่านแล้วแต่ไม่มีรหัสนี้ = 404 จริง ไม่ใช่ความผิดพลาดของระบบ
-  if (!driver) notFound();
+  if (!data.driver) notFound();
 
   const { tab } = await props.searchParams;
   const initial = DRIVER_PROFILE_TABS.find((t) => t === tab) as DriverProfileTab | undefined;
 
-  const hr = await hrLink;
-  /* แท็บเอกสาร = ข้อมูลชุดเดียวกับกล่อง “เอกสารและข้อมูลจากเอกสาร” ของใบที่ผูกไว้ — อ่านไม่ได้ก็ยังขึ้นหน้า */
-  /* ไม่มีใบสมัคร = กล่องเดียวกันแต่อ่าน/เขียนที่ทะเบียนตรง (`getRegistryDocSource` · Bew 11 พ.ย. 2569) */
-  const docSource = !canEdit
-    ? null
-    : await (hr.application && !hr.application.erased
-        ? getDriverDocSource(hr.application.id, driver.drivercode)
-        : getRegistryDocSource(driver)
-      ).catch((err) => {
-        console.warn("[driver-profile] อ่านข้อมูลเอกสารไม่สำเร็จ —", err);
-        return null;
-      });
-
   return (
     <DriverProfile
-      driver={canEdit ? driver : withoutDocsTab(driver)}
+      driver={data.driver}
       tab={initial}
-      canEdit={canEdit}
-      hr={hr}
-      docSource={docSource}
+      canEdit={data.canEdit}
+      hr={data.hr}
+      docSource={data.docSource}
+      stays={data.stays}
     />
   );
 }

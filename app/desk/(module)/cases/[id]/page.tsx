@@ -2,12 +2,7 @@ import { notFound } from "next/navigation";
 
 import { CaseListView } from "@/components/desk/case-list-view";
 import { CaseModal } from "@/components/desk/case-modal";
-import { getCase, getEligibleApprovers } from "@/lib/cases";
-import {
-  activeComplaintTypesFor,
-  getComplaintTypes,
-  getRootCauses,
-} from "@/lib/complaint-master";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 /**
  * เคสมาจาก NCAC API จึงเป็นหน้า dynamic — ไม่มี `generateStaticParams` อีกแล้ว
@@ -17,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(props: PageProps<"/desk/cases/[id]">) {
   const { id } = await props.params;
-  const hrCase = await getCase(id);
+  const { hrCase } = await loadPageData("case", { id });
   return {
     title: hrCase ? `${hrCase.trackingNo} · ${hrCase.subject}` : "ไม่พบเคส",
   };
@@ -29,13 +24,10 @@ export default async function DeskCaseDetailPage(
   const { id } = await props.params;
   /* master data ล้มแล้วเหลือดรอปดาวน์ว่าง ซึ่งดีกว่าเปิดคำร้องไม่ได้เลยทั้งหน้า —
      ข้อมูลคำร้องเป็นของสำคัญกว่า · หน้าจัดการ master ต่างหากที่ต้องเห็น error จริง */
-  const [hrCase, approvers, complaintTypes, rootCauses] = await Promise.all([
-    getCase(id),
-    getEligibleApprovers().catch(() => []),
-    getComplaintTypes().catch(() => []),
-    getRootCauses().catch(() => []),
-  ]);
-  if (!hrCase) notFound();
+  /* ข้อมูลมาจาก backend (ยิงครั้งเดียวกับ `generateMetadata`) — ดู `loadCase` ใน `lib/page-data/desk.ts` */
+  const data = await loadPageData("case", { id });
+  if (!data.hrCase) notFound();
+  const { hrCase, approvers, complaintTypes, rootCauses } = data;
 
   return (
     <>
@@ -44,9 +36,8 @@ export default async function DeskCaseDetailPage(
       <CaseModal
         hrCase={hrCase}
         approvers={approvers}
-        /* กรองให้เหลือเฉพาะหน่วยงานที่ถือคำร้องนี้ตั้งแต่ฝั่ง server —
-           ไม่ต้องส่งรายการทั้งบริษัทข้ามไปให้ client กรองเอง */
-        complaintTypes={activeComplaintTypesFor(complaintTypes, hrCase.departmentId)}
+        /* กรองเหลือเฉพาะหน่วยงานที่ถือคำร้องนี้แล้วในตัวโหลด — ไม่ส่งรายการทั้งบริษัทข้ามไปให้ client กรองเอง */
+        complaintTypes={complaintTypes}
         rootCauses={rootCauses}
       />
     </>

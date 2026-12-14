@@ -4,9 +4,8 @@ import Link from "next/link";
 import { PageHead } from "@/components/desk/page-head";
 import { QuestionsView } from "@/app/recruitment/_components/admin/questions-view";
 import { DataError } from "@/components/ui/data-error";
-import { listDocSlots } from "@/app/recruitment/_lib/doc-slots";
 import type { DocSlot } from "@/app/recruitment/_lib/form";
-import { listQuestions } from "@/app/recruitment/_lib/questions";
+import { loadPageData } from "@/lib/page-data/fetch";
 import type { Question } from "@/app/recruitment/_lib/types";
 
 /**
@@ -28,7 +27,7 @@ export default async function QuestionsPage() {
   let error: string | null = null;
 
   try {
-    [questions, docSlots] = await Promise.all([listQuestions(), listDocSlots()]);
+    ({ questions, docSlots } = await loadPageData("questions"));
   } catch (err) {
     error = err instanceof Error ? err.message : "เชื่อมต่อฐานข้อมูลไม่สำเร็จ";
   }
