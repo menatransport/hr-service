@@ -1,17 +1,13 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import { BookUser, Info, RefreshCw } from "lucide-react";
 
 import { PageHead } from "@/components/desk/page-head";
 import { DriverRegistryView } from "@/app/recruitment/_components/admin/driver-registry-view";
 import { DataError } from "@/components/ui/data-error";
-import { readSessionUser } from "@/lib/auth/session";
-import { canAccessMenu } from "@/lib/menu-permissions";
+import { loadPageData } from "@/lib/page-data/fetch";
+import type { PageData } from "@/lib/page-data/loaders";
 import { guessDesktop } from "@/lib/viewport";
-import { getDriverList } from "@/app/recruitment/_lib/drivers/registry";
-import { DRIVER_SITE_COOKIE, formatThaiDateTime } from "@/app/recruitment/_lib/drivers/types";
-import type { DriverListRegistry } from "@/app/recruitment/_lib/drivers/types";
-import { pickRecruitSite, visibleRecruitSites } from "@/app/recruitment/_lib/sites";
+import { formatThaiDateTime } from "@/app/recruitment/_lib/drivers/types";
 
 /**
  * ทะเบียนประวัติ พจส. — รายชื่อพนักงานขับรถทั้งหมด
@@ -34,41 +30,27 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function DriversRegistryPage({ searchParams }: PageProps<"/recruitment/admin/drivers">) {
-  let registry: DriverListRegistry | null = null;
-  let error: string | null = null;
-  const user = await readSessionUser();
-  const savedSite = (await cookies()).get(DRIVER_SITE_COOKIE)?.value;
-  const urlSite = (await searchParams).site;
   /* แท็บสาขา: เห็นเฉพาะสาขาของตัวเอง (สิทธิ์ “ดูทุกสาขา” / site อื่นเห็นทั้งหมด) · `?site=` → คุกกี้ → สาขาของตัวเอง
-     · แท็บ `other` (สาขานอกสามสาขาหลัก) ส่งต่อตรง ๆ ให้ view ตัดสินเอง */
-  const [registryAll, recruitAll] = await Promise.all([
-    canAccessMenu("registry-all-sites"),
-    canAccessMenu("recruit-all-sites"),
-  ]);
-  const allSites = registryAll || recruitAll;
-  const sites = visibleRecruitSites(user, allSites);
-  const wanted = typeof urlSite === "string" ? urlSite : null;
-  const initialSite =
-    (wanted ?? savedSite) === "other" && sites.length > 1 ? "other" : pickRecruitSite(user, allSites, wanted, savedSite);
-
-  const initialDesktop = await guessDesktop();
-
+     · ข้อมูลทั้งชุดมาจาก backend — ดู `loadDrivers` ใน `lib/page-data/loaders.ts` */
+  let data: PageData<"drivers"> | null = null;
+  let error: string | null = null;
+  const [initialDesktop, { site }] = await Promise.all([guessDesktop(), searchParams]);
   try {
-    registry = await getDriverList();
+    data = await loadPageData("drivers", { site });
   } catch (err) {
     error = err instanceof Error ? err.message : "เชื่อมต่อฐานข้อมูลไม่สำเร็จ";
   }
 
   return (
     <div className="flex flex-col gap-4 animate-rise">
-      {registry ? (
-        registry.drivers.length ? (
+      {data ? (
+        data.registry.drivers.length ? (
           <>
-            <ReadOnlyNotice enrichmentFailed={registry.enrichmentFailed} />
+            <ReadOnlyNotice enrichmentFailed={data.registry.enrichmentFailed} />
             <DriverRegistryView
-              registry={registry}
-              sites={sites}
-              initialSite={initialSite}
+              registry={data.registry}
+              sites={data.sites}
+              initialSite={data.initialSite}
               initialDesktop={initialDesktop}
             />
           </>

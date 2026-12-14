@@ -1,7 +1,6 @@
 import { DataError } from "@/components/ui/data-error";
-import { getMonthTotals, getRentalBoard } from "@/lib/rentals/store";
-import { isMonth } from "@/lib/rentals/types";
-import { todayInBangkok } from "@/app/recruitment/_lib/drivers/registry";
+import { loadPageData } from "@/lib/page-data/fetch";
+import type { PageData } from "@/lib/page-data/loaders";
 import { guessDesktop } from "@/lib/viewport";
 
 import { RentalsView } from "./_components/rentals-view";
@@ -17,17 +16,11 @@ export const dynamic = "force-dynamic";
  */
 export default async function RentalsPage(props: PageProps<"/desk/rentals">) {
   const { m } = await props.searchParams;
-  const month = isMonth(m) ? m : todayInBangkok().slice(0, 7);
-
-  // แถว “สรุปค่าเช่า” ของบันทึกขออนุมัติ — ม.ค. ถึงเดือนที่เปิดของปีเดียวกัน
-  const year = month.slice(0, 4);
-  const months = Array.from({ length: Number(month.slice(5)) }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
-
   const initialDesktop = await guessDesktop();
-  let board;
-  let monthTotals: Record<string, number | null> = {};
+  /* `?m=` = เดือนที่ดู (ผิดรูปแบบ = เดือนนี้) · ข้อมูลมาจาก backend — ดู `loadRentals` ใน `lib/page-data/loaders.ts` */
+  let data: PageData<"rentals">;
   try {
-    [board, monthTotals] = await Promise.all([getRentalBoard(month), getMonthTotals(months)]);
+    data = await loadPageData("rentals", { m });
   } catch (err) {
     return (
       <DataError
@@ -37,5 +30,11 @@ export default async function RentalsPage(props: PageProps<"/desk/rentals">) {
       />
     );
   }
-  return <RentalsView board={board} monthTotals={monthTotals} initialDesktop={initialDesktop} />;
+  /* JSON จาก backend ก๊อปหอเดียวกันไว้ทุกห้อง — ผูกกลับเป็นตัวเดียวกับ `apartments` ให้ RSC ส่งหอละครั้ง (HTML ~50 KB) */
+  const apartments = new Map(data.board.apartments.map((a) => [a.id, a]));
+  const board = {
+    ...data.board,
+    rooms: data.board.rooms.map((r) => ({ ...r, apartment: apartments.get(r.apartment.id) ?? r.apartment })),
+  };
+  return <RentalsView board={board} monthTotals={data.monthTotals} initialDesktop={initialDesktop} />;
 }

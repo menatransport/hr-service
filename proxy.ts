@@ -189,15 +189,18 @@ export const config = {
      ซึ่งเป็นที่ที่ฝ่ายบุคคลเห็นข้อมูลส่วนบุคคลของผู้สมัครทุกคน */
   /* `/payroll/**` เห็นเงินเดือนของพนักงานทุกคน — ข้อมูลที่อ่อนไหวที่สุดในระบบ
      ทุกหน้าใต้เส้นนี้ต้องล็อกอินเสมอ ไม่มีหน้าสาธารณะเลยสักหน้า */
-  /* `/api/media/**` ไม่ผ่าน proxy — route ตรวจ session เองอยู่แล้ว และเป็น GET อย่างเดียว ·
-     รูปย่อหนึ่งรูปต่อแถวตาราง ถ้าผ่าน proxy ด้วยจะเป็นสอง invocation ต่อรูป (Vercel คิด Active CPU
-     ทั้งสองครั้ง) · ผลข้างเคียง: ลิงก์รูปเปิดด้วย `x-api-key` ไม่ได้ ต้องล็อกอิน */
+  /* `/api/**` ส่วนใหญ่ถูก rewrite ไป mena-backend-services (`HR_API_URL` ดู `next.config.ts`) ซึ่งกั้น
+     แบบเดียวกันเองแล้ว (`services/hr/gate.ts`: session · `x-api-key` · เขียนต้องล็อกอิน) — ถ้าผ่าน proxy
+     ที่นี่ด้วย ทุกคำขอ (รวมกระดิ่งที่ poll ทุก 30 วิ) จะเป็น function invocation บน Vercel โดยเปล่า ๆ
+     (Active CPU) · เหลือเฉพาะเส้นที่ยังทำงานที่นี่และเขียนข้อมูล: `/api/drivers/excel-sync`
+     (`/api/auth/**` ต้องผ่านได้เสมอ · `/api/cron/**` ตรวจ CRON_SECRET เอง)
+     **ถอดค่า `HR_API_URL` เมื่อไหร่ ต้องคืน `"/api/((?!media/).*)"` ที่นี่ด้วย** ไม่งั้นคำสั่งเขียนไม่ถูกกั้น */
   matcher: [
     "/",
     "/home/:path*",
     "/desk/:path*",
     "/recruitment/admin/:path*",
     "/payroll/:path*",
-    "/api/((?!media/).*)",
+    "/api/drivers/excel-sync/:path*",
   ],
 };

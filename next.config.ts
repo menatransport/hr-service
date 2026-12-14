@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
      `${HR_API_URL}/api/v1/hr/**` แทน route ใน `app/api` · ยกเว้นล็อกอิน Google (`/api/auth/**`),
      cron ของ Vercel (`/api/cron/**`) และ `/api/drivers/excel-sync` (ใช้ตอน dev) ที่ยังทำงานที่นี่
      · `proxy.ts` ยังทำงานก่อน (ลำดับ: proxy → beforeFiles) · ไม่ตั้ง = ทุกอย่างเหมือนเดิม
-     ถอยกลับ = ลบ env นี้แล้ว redeploy */
+     ถอยกลับ = ลบ env นี้ + คืน matcher `/api/**` ใน `proxy.ts` แล้ว redeploy */
   async rewrites() {
     const target = process.env.HR_API_URL?.trim().replace(/\/+$/, "");
     if (!target) return [];

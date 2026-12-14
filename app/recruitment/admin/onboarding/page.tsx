@@ -1,13 +1,10 @@
 import type { Metadata } from "next";
 
 import { DataError } from "@/components/ui/data-error";
-import { getHub, type Hub } from "@/app/recruitment/_lib/requisitions/onboarding-store";
-import { cancelRights, withCancelRights } from "@/app/recruitment/_lib/requisitions/cancel-rights";
 import { OnboardingView } from "@/app/recruitment/_components/admin/onboarding-view";
 import { TABS, type Tab } from "@/app/recruitment/_lib/requisitions/onboarding";
-import { onboardingViewer, pickRecruitSite, visibleRecruitSites } from "@/app/recruitment/_lib/sites";
-import { readSessionUser } from "@/lib/auth/session";
-import { canAccessMenu } from "@/lib/menu-permissions";
+import { loadPageData } from "@/lib/page-data/fetch";
+import type { PageData } from "@/lib/page-data/loaders";
 
 /**
  * ติดตามพนักงานใหม่ — หน้าเดียวของ ขออัตรา → ฝึกงาน → รับรถ (`?tab=` = ขั้นที่เปิด)
@@ -17,41 +14,30 @@ import { canAccessMenu } from "@/lib/menu-permissions";
 export const metadata: Metadata = { title: "ติดตามพนักงานใหม่" };
 export const dynamic = "force-dynamic";
 
-/** ส่งเฉพาะใบที่ผูกคำขอ — คอลัมน์แท็บรอฝึกงานอ่านจากนี่ ไม่ต้องลากใบทั้งหมดลงจอ */
-function linkedApplications(hub: Hub) {
-  const ids = new Set(hub.records.map((r) => r.match?.applicationId).filter(Boolean));
-  return hub.applications.filter((a) => ids.has(a.id));
-}
-
 export default async function OnboardingPage({ searchParams }: PageProps<"/recruitment/admin/onboarding">) {
   const { tab, open, site: wanted } = await searchParams;
   const stage = (TABS as readonly string[]).includes(String(tab)) ? (tab as Tab) : "training";
-  /* แท็บสาขา: ลาดกระบังเห็นลาดกระบัง · สระบุรี/ระยอง/บางปะกงเห็นสระบุรี+บางปะกง · สิทธิ์ “ดูทุกสาขา” / site อื่นเห็นทั้งหมด */
-  const [user, allSites] = await Promise.all([readSessionUser(), canAccessMenu("recruit-all-sites")]);
-  const viewer = onboardingViewer(user);
-  const sites = visibleRecruitSites(viewer, allSites);
-  const site = pickRecruitSite(viewer, allSites, typeof wanted === "string" ? wanted : null);
-
-  let hub: Hub | null = null;
+  /* แท็บสาขา: ลาดกระบังเห็นลาดกระบัง · สระบุรี/ระยอง/บางปะกงเห็นสระบุรี+บางปะกง · สิทธิ์ “ดูทุกสาขา” / site อื่นเห็นทั้งหมด
+     · ข้อมูลทั้งชุดมาจาก backend — ดู `loadOnboarding` ใน `lib/page-data/loaders.ts` */
+  let data: PageData<"onboarding"> | null = null;
   let error: string | null = null;
   try {
-    const [raw, rights] = await Promise.all([getHub(), cancelRights(user)]);
-    hub = { ...raw, records: withCancelRights(raw.records, rights) };
+    data = await loadPageData("onboarding", { site: wanted });
   } catch (err) {
     error = err instanceof Error ? err.message : "เชื่อมต่อฐานข้อมูลไม่สำเร็จ";
   }
 
   return (
     <div className="animate-rise">
-      {hub ? (
+      {data ? (
         <OnboardingView
-          records={hub.records}
-          repairs={hub.repairs}
-          applications={linkedApplications(hub)}
+          records={data.records}
+          repairs={data.repairs}
+          applications={data.applications}
           initialStage={stage}
           initialOpen={typeof open === "string" ? open : ""}
-          sites={sites}
-          initialSite={site}
+          sites={data.sites}
+          initialSite={data.site}
         />
       ) : (
         <div className="mx-auto max-w-xl py-6">
