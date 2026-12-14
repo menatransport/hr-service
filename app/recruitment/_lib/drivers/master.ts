@@ -91,7 +91,7 @@ const ALL_FIELDS: DriverField[] = [...PROFILE_FIELDS, ...HR_FIELDS, "registry"];
 export const IN_REGISTRY = { registry: { $exists: true }, registryExcluded: { $exists: false } } as const;
 
 /** ทะเบียน + คนที่ถูกซ่อนจากทะเบียน (`registryExcluded`) */
-const IN_REGISTRY_WITH_EXCLUDED = { registry: { $exists: true } } as const;
+export const IN_REGISTRY_WITH_EXCLUDED = { registry: { $exists: true } } as const;
 
 /** เพดานกันพลาด ไม่ใช่การแบ่งหน้า (ทะเบียนราวพันแถว) */
 const LIST_LIMIT = 5_000;

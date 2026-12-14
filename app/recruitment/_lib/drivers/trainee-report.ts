@@ -7,7 +7,7 @@ import type { AnswerMap } from "@/app/recruitment/_lib/types";
 import { getOnboardingRecords } from "@/app/recruitment/_lib/requisitions/onboarding-store";
 import { awaitingHandover, type OnboardingRecord } from "@/app/recruitment/_lib/requisitions/onboarding";
 import { customerLabel, positionLabel } from "@/app/recruitment/_lib/requisitions/types";
-import { IN_REGISTRY } from "./master";
+import { IN_REGISTRY_WITH_EXCLUDED } from "./master";
 import { loadManualDay } from "./registry";
 import { requisitionDailyKey } from "./types";
 import { getTraineeBoard } from "./trainee-board";
@@ -201,7 +201,8 @@ async function peopleOf(
   const docs = codes.length
     ? await (await hrCol<RegistryLite>("drivers"))
         .find(
-          { ...IN_REGISTRY, drivercode: { $in: codes } },
+          /* รวมคนที่ถูกซ่อนจากทะเบียน — ฝึก 1-2 วันออกยังต้องมีชื่อ/แพล้นท์ในรายงานวันนั้น */
+          { ...IN_REGISTRY_WITH_EXCLUDED, drivercode: { $in: codes } },
           { projection: { _id: 0, drivercode: 1, prefix: 1, driverName: 1, position: 1, customer: 1, plant: 1 } },
         )
         .toArray()
