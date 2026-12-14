@@ -4,69 +4,69 @@ import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 
 import { toastError, toastSuccess } from "@/lib/swal";
-import { THAI_MONTHS, scheduleIsOpen, type LeaveSchedule, type LeaveSettings, type MonthlyQuota } from "@/lib/driver-leave/types";
+import { LEAVE_GROUPS, LEAVE_SITES, scheduleIsOpen, type LeaveSchedule, type LeaveSettings, type LeaveSite } from "@/lib/driver-leave/types";
 
 import { Drawer, DrawerSection } from "../../rentals/_components/shared";
 import { saveScheduleAction } from "../actions";
-import { QuotaForm } from "./quota-setup";
+import { DateTimeField, thaiDateTime } from "./datetime-field";
 
 /**
- * ตั้งค่า — แทนปุ่มฟันเฟืองของเว็บเดิม: โควต้าเดือน (ลูกค้าที่เปิดอยู่) · ช่วงเปิดรับจอง
- * (ไม่มีตั้งลูกค้า→สาขา: ลูกค้าทุกเจ้าใน ncacdb เป็นของลาดกระบัง · สระบุรี+บางปะกง ไม่มีแพล้นท์)
+ * ตั้งค่า — ช่วงเปิดรับจอง (แอป พจส.) + เปิด/ปิดรายลูกค้า แยกตามสาขา
+ * · โควต้าเดือนตั้งที่หน้าปฏิทินของลูกค้านั้น (ตัดออกจากที่นี่ 3 ธ.ค. 2569 · Bew)
+ * · ลูกค้าที่ปิด = แอป พจส. ของลูกค้านั้นล็อกแม้อยู่ในช่วงเวลาหรือเปิดค้างไว้ (ncacdb `closed_fleets`)
  */
 export function SettingsDrawer({
   settings,
-  fleet,
-  year,
-  month,
-  quota,
-  noPlant,
+  fleetsBySite,
   onClose,
   onSaved,
 }: {
   settings: LeaveSettings;
-  fleet: string | null;
-  year: number;
-  month: number;
-  quota: MonthlyQuota | null;
-  noPlant: boolean;
+  fleetsBySite: Record<LeaveSite, string[]>;
   onClose: () => void;
-  onSaved: (next: { settings?: LeaveSettings }) => void;
+  onSaved: (next: LeaveSettings) => void;
 }) {
   const [sched, setSched] = useState<LeaveSchedule>(settings.schedule);
-  const [savingSched, startSched] = useTransition();
+  const [saving, start] = useTransition();
 
-  const saveSched = () =>
-    startSched(async () => {
+  const closed = new Set(sched.closedFleets);
+  const toggleFleet = (fleet: string, open: boolean) =>
+    setSched((s) => ({
+      ...s,
+      closedFleets: open ? s.closedFleets.filter((f) => f !== fleet) : [...s.closedFleets, fleet].sort(),
+    }));
+
+  // สาขาที่ผู้ใช้ไม่เห็นมาเป็นรายการว่าง (page.tsx) → ไม่ต้องโชว์
+  const groups = LEAVE_GROUPS.map((g) => ({
+    ...g,
+    fleets: LEAVE_SITES.filter((s) => s.group === g.key).flatMap((s) => fleetsBySite[s.key]),
+  })).filter((g) => g.fleets.length);
+
+  const save = () =>
+    start(async () => {
       const res = await saveScheduleAction(sched);
       if (!res.ok) {
         void toastError("บันทึกไม่สำเร็จ", res.error);
         return;
       }
-      toastSuccess("บันทึกช่วงเปิดรับจองแล้ว", "แอป พจส. เห็นสถานะใหม่ทันที");
-      onSaved({ settings: { ...settings, schedule: sched } });
+      toastSuccess("บันทึกการเปิดรับจองแล้ว", "แอป พจส. เห็นสถานะใหม่ทันที");
+      onSaved({ ...settings, schedule: sched });
     });
 
   const open = scheduleIsOpen(sched);
-  const dt = (v: string) => (v ? new Date(`${v}:00+07:00`).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" }) : "—");
 
   return (
     <Drawer eyebrow="จองวันลา พจส." title="ตั้งค่า" onClose={onClose}>
-      {fleet ? (
-        <DrawerSection title={`โควต้า ${fleet} · ${THAI_MONTHS[month - 1]} ${year + 543}`}>
-          <QuotaForm key={`${fleet}-${year}-${month}-${quota?.version ?? 0}`} fleet={fleet} year={year} month={month} quota={quota} noPlant={noPlant} onDone={() => onSaved({})} compact />
-          {quota ? (
-            <p className="text-12 text-mut">
-              เวอร์ชัน {quota.version} · โควต้าทั้งเดือน {quota.monthlyQuotaLimit} วัน
-            </p>
-          ) : null}
-        </DrawerSection>
-      ) : null}
-
       <DrawerSection title="ช่วงเปิดรับจอง (แอป พจส.)">
         <div className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-13 font-medium ${open ? "bg-primary/10 text-primary" : "bg-base-200 text-mut"}`}>
           <span className={`size-2 rounded-full ${open ? "bg-primary" : "bg-mut"}`} />
-          {sched.override ? "เปิดค้างไว้" : open ? `เปิดอยู่ · ปิด ${dt(sched.end)}` : sched.start ? `ปิดอยู่ · ช่วง ${dt(sched.start)} – ${dt(sched.end)}` : "ปิดอยู่"}
+          {sched.override
+            ? "เปิดค้างไว้"
+            : open
+              ? `เปิดอยู่ · ปิด ${thaiDateTime(sched.end)}`
+              : sched.start
+                ? `ปิดอยู่ · ช่วง ${thaiDateTime(sched.start)} – ${thaiDateTime(sched.end)}`
+                : "ปิดอยู่"}
         </div>
         <label className="flex cursor-pointer items-center gap-3">
           <span className="flex-1">
@@ -82,35 +82,55 @@ export function SettingsDrawer({
           />
         </label>
         <div className={`grid grid-cols-2 gap-3 transition ${sched.override ? "opacity-40" : ""}`}>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-12-5 text-mut">เริ่ม</span>
-            <input
-              type="datetime-local"
-              step={1800}
-              value={sched.start}
-              onChange={(e) => setSched((s) => ({ ...s, start: e.target.value.slice(0, 16) }))}
-              className="field-ring h-11 rounded-xl border border-line bg-base-100 px-3 text-13"
-            />
-          </label>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-12-5 text-mut">ปิด</span>
-            <input
-              type="datetime-local"
-              step={1800}
-              value={sched.end}
-              onChange={(e) => setSched((s) => ({ ...s, end: e.target.value.slice(0, 16) }))}
-              className="field-ring h-11 rounded-xl border border-line bg-base-100 px-3 text-13"
-            />
-          </label>
-        </div>
-        <div className="flex justify-end">
-          <button type="button" onClick={saveSched} disabled={savingSched} className="btn-pri inline-flex items-center gap-1.5 px-5 py-2.5 text-13">
-            {savingSched ? <Loader2 className="size-4 animate-spin" /> : null}
-            บันทึกช่วงเวลา
-          </button>
+          <DateTimeField label="เริ่ม" value={sched.start} onChange={(v) => setSched((s) => ({ ...s, start: v }))} disabled={sched.override} />
+          <DateTimeField
+            label="ปิด"
+            value={sched.end}
+            onChange={(v) => setSched((s) => ({ ...s, end: v }))}
+            disabled={sched.override}
+            defaultTime="17:00"
+          />
         </div>
       </DrawerSection>
 
+      {groups.map((g) => (
+        <DrawerSection key={g.key} title={`เปิดรับจองรายลูกค้า · ${g.label}`}>
+          {g.fleets.length ? (
+            <ul className="flex flex-col divide-y divide-line rounded-xl border border-line">
+              {g.fleets.map((f) => {
+                const on = !closed.has(f);
+                return (
+                  <li key={f}>
+                    <label className="flex cursor-pointer items-center gap-3 px-3 py-2.5">
+                      <span className="flex-1 text-13-5 font-medium">{f}</span>
+                      <span className={`text-12 ${on ? "text-primary" : "text-mut"}`}>{on ? "เปิด" : "ปิด"}</span>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-label={`เปิดรับจอง ${f}`}
+                        className="toggle toggle-primary toggle-sm"
+                        checked={on}
+                        onChange={(e) => toggleFleet(f, e.target.checked)}
+                      />
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="text-12-5 text-mut">ยังไม่มีลูกค้า</p>
+          )}
+        </DrawerSection>
+      ))}
+
+      <p className="px-1 text-12 text-mut">ลูกค้าที่ปิด = แอป พจส. ของลูกค้านั้นจองไม่ได้ แม้อยู่ในช่วงเวลาหรือเปิดค้างไว้</p>
+
+      <div className="flex justify-end">
+        <button type="button" onClick={save} disabled={saving} className="btn-pri inline-flex items-center gap-1.5 px-5 py-2.5 text-13">
+          {saving ? <Loader2 className="size-4 animate-spin" /> : null}
+          บันทึก
+        </button>
+      </div>
     </Drawer>
   );
 }

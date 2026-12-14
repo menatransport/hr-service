@@ -18,13 +18,13 @@ interface SettingsDoc {
   updatedBy: string;
 }
 
-const EMPTY_SCHEDULE: LeaveSchedule = { override: false, start: "", end: "" };
+const EMPTY_SCHEDULE: LeaveSchedule = { override: false, start: "", end: "", closedFleets: [] };
 
 export async function readSettings(): Promise<LeaveSettings> {
   const col = await hrCol<SettingsDoc>("driverLeaveSettings");
   const doc = await col.findOne({ _id: "main" });
   return {
-    schedule: doc?.schedule ?? (await readRemoteSchedule()) ?? EMPTY_SCHEDULE,
+    schedule: { ...EMPTY_SCHEDULE, ...(doc?.schedule ?? (await readRemoteSchedule())) },
     updatedAt: doc?.updatedAt?.toISOString() ?? null,
     updatedBy: doc?.updatedBy ?? null,
   };

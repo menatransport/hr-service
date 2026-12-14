@@ -7,6 +7,7 @@ import { ColumnMenu, type ColumnFilterOption, type SortDir } from "@/components/
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchField } from "@/components/ui/field";
 import { TablePager, usePaged } from "@/components/ui/table-pager";
+import { formatDateTime } from "@/lib/case-flow";
 import { toastError } from "@/lib/swal";
 import {
   siteLabel,
@@ -48,37 +49,33 @@ function optionsOf(rows: LeaveBooking[], key: (b: LeaveBooking) => string, label
 }
 
 /** สีประจำวันแบบไทย (อา → ส) — แถบบางบนหัวป้ายวันลา ช่วยกวาดตาหาวันเดียวกันในตาราง */
-const DAY_COLOR = ["#e11d48", "#eab308", "#ec4899", "#16a34a", "#f97316", "#0ea5e9", "#8b5cf6"];
+const DAY_COLOR = [0, 1, 2, 3, 4, 5, 6].map((d) => `var(--color-day-${d})`);
 
 function todayIso(): string {
   const n = new Date(Date.now() + 7 * 3600_000);
   return n.toISOString().slice(0, 10);
 }
 
-/** ป้ายวันลาแบบปฏิทินฉีก: หัวสีประจำวัน · วัน · เลขวันใหญ่ · ข้าง ๆ เป็นเดือน/ปี + ระยะจากวันนี้ */
+/** ป้ายวันลาแบบปฏิทินฉีก: หัวสีประจำวัน · วัน · เลขวันใหญ่ · ข้าง ๆ เป็นเดือน/ปี */
 function LeaveDateBadge({ iso, today }: { iso: string; today: string }) {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
   if (!y || !m || !d) return <span>{iso}</span>;
   const dow = new Date(y, m - 1, d).getDay();
   const diff = Math.round((Date.UTC(y, m - 1, d) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
   const isToday = diff === 0;
-  const rel = isToday ? "วันนี้" : diff === 1 ? "พรุ่งนี้" : diff > 0 ? `อีก ${diff} วัน` : `ผ่านมา ${-diff} วัน`;
   return (
     <span className={`inline-flex items-center gap-2.5 ${diff < 0 ? "opacity-60" : ""}`} title={thaiLeaveDate(iso)}>
       <span
-        className={`flex w-10 flex-none flex-col overflow-hidden rounded-lg border text-center shadow-xs ${
+        className={`flex w-12 flex-none flex-col overflow-hidden rounded-lg border text-center shadow-xs ${
           isToday ? "border-primary bg-primary text-primary-content" : "border-line bg-base-100"
         }`}
       >
         <span className="h-1" style={{ background: DAY_COLOR[dow] }} />
-        <span className={`pt-0.5 text-10 leading-tight ${isToday ? "text-primary-content/80" : "text-mut"}`}>{THAI_DOW_SHORT[dow].replace(".", "")}</span>
-        <span className="pb-1 font-display text-15 leading-none font-semibold tabular-nums">{d}</span>
+        <span className={`pt-0.5 text-12 leading-tight ${isToday ? "text-primary-content/80" : "text-mut"}`}>{THAI_DOW_SHORT[dow].replace(".", "")}</span>
+        <span className="pb-1 font-display text-19 leading-none font-semibold tabular-nums">{d}</span>
       </span>
-      <span className="flex flex-col leading-tight">
-        <span className="text-12-5 font-medium">
-          {THAI_MONTHS_SHORT[m - 1]} {String((y + 543) % 100).padStart(2, "0")}
-        </span>
-        <span className={`text-11 ${isToday ? "font-semibold text-primary" : diff > 0 && diff <= 3 ? "text-[#b45309]" : "text-mut"}`}>{rel}</span>
+      <span className="text-15 font-medium">
+        {THAI_MONTHS_SHORT[m - 1]} {String((y + 543) % 100).padStart(2, "0")}
       </span>
     </span>
   );
@@ -107,7 +104,8 @@ export function RequestsTable({
   site: LeaveSite;
   year: number;
   busy: boolean;
-  onDecide: (d: Decision) => void;
+  /** ไม่ส่ง = ดูอย่างเดียว (ไม่มีสิทธิ์ `driver-leave-manage`) — ซ่อนปุ่มอนุมัติ/ติ๊กเลือก */
+  onDecide?: (d: Decision) => void;
   /** มาจากการกดการ์ดตัวเลข — `LeaveView` เปลี่ยน `key` ให้ตารางเริ่มใหม่ด้วยค่านี้ */
   initialFilter?: Filter;
   initialFleets?: string[];
@@ -189,7 +187,7 @@ export function RequestsTable({
   const summary = (b: LeaveBooking) => `${b.driverId} ${b.driverName ?? ""} · ${b.fleet} ${plantOf(b)} · ${thaiLeaveDate(b.leaveDate)}`;
   // ไม่ล้างการติ๊กตรงนี้ — กดยกเลิกในกล่องยืนยันแล้วยังต้องเลือกค้างไว้ · ตัดสินแล้วหลุดจาก `selected` เอง
   const decideMany = (action: "approve" | "reject") =>
-    onDecide({ ids: selected, action, summary: `คำขอที่เลือก ${selected.length} รายการ` });
+    onDecide?.({ ids: selected, action, summary: `คำขอที่เลือก ${selected.length} รายการ` });
 
   const sortOf = (key: SortKey, asc: string, desc: string) => ({
     dir: sort?.key === key ? sort.dir : null,
@@ -251,7 +249,7 @@ export function RequestsTable({
             {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" aria-hidden />}
             Excel
           </button>
-          {selected.length === 0 && pendingIds.length > 1 ? (
+          {onDecide && selected.length === 0 && pendingIds.length > 1 ? (
             <button
               type="button"
               onClick={() => onDecide({ ids: pendingIds, action: "approve", summary: `คำขอรออนุมัติที่แสดงอยู่ ${pendingIds.length} รายการ`, allowReject: true })}
@@ -277,7 +275,7 @@ export function RequestsTable({
             <button
               type="button"
               onClick={() => decideMany("reject")}
-              className="inline-flex h-9 items-center gap-1 rounded-lg border border-[#f2c4c4] bg-base-100 px-3 text-12-5 text-[#9f1239] hover:bg-[#fde8e8]"
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-error/30 bg-base-100 px-3 text-12-5 text-error hover:bg-alert-soft"
             >
               <X className="size-3.5" aria-hidden />
               ไม่อนุมัติ
@@ -305,7 +303,7 @@ export function RequestsTable({
                     <input
                       type="checkbox"
                       aria-label="เลือกคำขอรออนุมัติทั้งหน้า"
-                      disabled={!pagePending.length}
+                      disabled={!onDecide || !pagePending.length}
                       checked={pageAllPicked}
                       onChange={togglePage}
                       className="size-4 accent-primary align-middle disabled:opacity-30"
@@ -349,7 +347,7 @@ export function RequestsTable({
                   return (
                     <tr key={b.bookingId} className="group">
                       <td className={`${td} pl-(--sheet-px)`}>
-                        {isPending ? (
+                        {isPending && onDecide ? (
                           <input
                             type="checkbox"
                             aria-label={`เลือก ${b.driverName ?? b.driverId}`}
@@ -373,7 +371,7 @@ export function RequestsTable({
                       <td className={`${td} text-mut`}>{plantOf(b)}</td>
                       <td className={`${td} whitespace-nowrap`}>
                         {b.leaveType === "emergency" ? (
-                          <span className="inline-flex items-center gap-0.5 rounded-md bg-[#fde8e8] px-1.5 py-0.5 text-11-5 text-[#9f1239]">
+                          <span className="inline-flex items-center gap-0.5 rounded-md bg-alert-soft px-1.5 py-0.5 text-11-5 text-error">
                             <Zap className="size-3" aria-hidden />
                             ฉุกเฉิน
                           </span>
@@ -387,17 +385,17 @@ export function RequestsTable({
                         </span>
                       </td>
                       <td className={`${td} whitespace-nowrap text-12-5 text-mut tabular-nums`}>
-                        {parseNcacTime(b.createdAt)?.toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) ?? "—"}
+                        {formatDateTime(parseNcacTime(b.createdAt)?.toISOString() ?? null)}
                       </td>
                       <td
                         className={`${td} sticky right-0 pr-(--sheet-px) text-right whitespace-nowrap before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-line`}
                       >
-                        {isPending ? (
+                        {isPending && onDecide ? (
                           <span className="inline-flex gap-1.5">
                             <button
                               type="button"
                               onClick={() => onDecide({ ids: [b.bookingId], action: "reject", summary: summary(b) })}
-                              className="h-8 rounded-lg border border-[#f2c4c4] px-3 text-12-5 text-[#9f1239] hover:bg-[#fde8e8]"
+                              className="h-8 rounded-lg border border-error/30 px-3 text-12-5 text-error hover:bg-alert-soft"
                             >
                               ไม่อนุมัติ
                             </button>
@@ -412,7 +410,7 @@ export function RequestsTable({
                         ) : (
                           <span className="inline-flex items-center gap-2">
                             <span className={`rounded-md px-2.5 py-1 text-12 ${STATUS_CHIP[b.status] ?? ""}`}>{STATUS_LABEL[b.status as LeaveStatus] ?? b.status}</span>
-                            {b.status === "approve" ? (
+                            {b.status === "approve" && onDecide ? (
                               <button
                                 type="button"
                                 onClick={() => onDecide({ ids: [b.bookingId], action: "revoke", summary: summary(b) })}

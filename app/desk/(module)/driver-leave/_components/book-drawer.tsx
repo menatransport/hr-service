@@ -157,7 +157,7 @@ export function BookDrawer({
             type="button"
             onClick={save}
             disabled={!canSave}
-            className="inline-flex h-12 flex-none items-center gap-2 rounded-2xl px-5 text-14 font-semibold text-white shadow-lg transition enabled:hover:brightness-110 disabled:bg-none disabled:bg-base-300 disabled:text-mut disabled:shadow-none"
+            className="inline-flex h-12 flex-none items-center gap-2 rounded-2xl px-5 text-14 font-semibold text-primary-content shadow-lg transition enabled:hover:brightness-110 disabled:bg-none disabled:bg-base-300 disabled:text-mut disabled:shadow-none"
             style={canSave ? { backgroundImage: `linear-gradient(135deg, ${ctaTone[0]}, ${ctaTone[1]})` } : undefined}
           >
             {saving ? <Loader2 className="size-4 animate-spin" /> : null}
@@ -204,7 +204,7 @@ export function BookDrawer({
                   aria-pressed={on}
                   onClick={() => setDate(w.iso)}
                   className={`flex flex-col items-center gap-1 rounded-2xl border py-2 transition disabled:opacity-30 ${
-                    on ? "border-primary bg-gradient-to-br from-[#14b8a6] to-primary text-white shadow-md shadow-primary/30" : "border-line bg-base-100 enabled:hover:border-primary"
+                    on ? "border-primary bg-gradient-to-br from-primary/75 to-primary text-primary-content shadow-md shadow-primary/30" : "border-line bg-base-100 enabled:hover:border-primary"
                   }`}
                 >
                   <span className="text-11 opacity-80">{w.dow}</span>
@@ -241,7 +241,7 @@ export function BookDrawer({
                   <span className="mt-1.5 mb-1 block h-1.5 overflow-hidden rounded-full bg-base-200">
                     <span className="block h-full rounded-full" style={{ width: `${Math.min(1, r) * 100}%`, backgroundImage: `linear-gradient(90deg, ${c1}, ${c2})` }} />
                   </span>
-                  <span className={`text-11-5 ${p.remaining <= 0 ? "text-[#9f1239]" : "text-mut"}`}>
+                  <span className={`text-11-5 ${p.remaining <= 0 ? "text-error" : "text-mut"}`}>
                     {p.remaining <= 0 ? "เต็มแล้ว" : `ว่าง ${p.remaining} ที่`}
                   </span>
                 </button>
@@ -304,7 +304,7 @@ export function BookDrawer({
           </div>
           {driver ? (
             <div className="mt-2.5 flex items-center gap-3 rounded-2xl border border-line px-3.5 py-3">
-              <span className="grid size-10 flex-none place-items-center rounded-full bg-gradient-to-br from-[#2dd4bf] to-primary font-semibold text-white">
+              <span className="grid size-10 flex-none place-items-center rounded-full bg-gradient-to-br from-primary/60 to-primary font-semibold text-primary-content">
                 {driver.name.charAt(0)}
               </span>
               <span className="min-w-0 flex-1">

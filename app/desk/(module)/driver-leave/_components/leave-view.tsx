@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Inbox, Loader2, Settings2 } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Inbox, Loader2, Settings2, Trash2 } from "lucide-react";
 
 import { HeaderSlot } from "@/components/shell/header-slot";
 import { toastError } from "@/lib/swal";
@@ -13,6 +13,7 @@ import {
   scheduleIsOpen,
   type CalendarCell,
   type LeaveBooking,
+  type LeaveGroup,
   type LeaveSettings,
   type LeaveSite,
   type MonthlyQuota,
@@ -20,9 +21,10 @@ import {
 
 import { loadMonthAction, loadRequestsAction } from "../actions";
 import { BookDrawer, type BookTarget } from "./book-drawer";
+import { ClearMonthDialog } from "./clear-month-dialog";
 import { DayPanel } from "./day-panel";
 import { DecisionDialog, type Decision } from "./decision-dialog";
-import { Donut } from "./donut";
+import { Donut, TONE_STOPS } from "./donut";
 import { QuotaSetup } from "./quota-setup";
 import { LeaveStats } from "./leave-stats";
 import { RequestsTable, type Filter } from "./requests-table";
@@ -51,16 +53,27 @@ export function LeaveView({
   fleetsBySite,
   driverCounts,
   settings: initialSettings,
+  access,
   initial,
 }: {
   fleetsBySite: Record<LeaveSite, string[]>;
   /** จำนวน พจส. ต่อลูกค้าสระบุรี+บางปะกง (masterdrivers) — ค่าตั้งต้นของฟอร์มโควต้า */
   driverCounts: Record<string, number>;
   settings: LeaveSettings;
+  /** สาขาที่เห็น (ตาม site ใน NCAC) · `canEdit` = สิทธิ์ย่อย `driver-leave-manage` (ทีมจัดส่ง) — ไม่มี = ดูอย่างเดียว */
+  access: { groups: LeaveGroup[]; canEdit: boolean };
   initial: LeaveInitial;
 }) {
+  const { canEdit } = access;
   const [settings, setSettings] = useState(initialSettings);
-  const bySite = fleetsBySite;
+  /** แท็บลูกค้า = เฉพาะที่เปิดรับจอง · ปิดในตั้งค่า = ซ่อน (ลิ้นชักตั้งค่ายังได้รายชื่อเต็มไว้เปิดคืน) */
+  const bySite = useMemo(() => {
+    const closed = new Set(settings.schedule.closedFleets);
+    return Object.fromEntries(Object.entries(fleetsBySite).map(([k, fs]) => [k, fs.filter((f) => !closed.has(f))])) as Record<
+      LeaveSite,
+      string[]
+    >;
+  }, [fleetsBySite, settings.schedule.closedFleets]);
   const [site, setSite] = useState(initial.site);
   const [fleet, setFleet] = useState(initial.fleet);
   const [ym, setYm] = useState({ y: initial.year, m: initial.month });
@@ -69,11 +82,16 @@ export function LeaveView({
   const [bookings, setBookings] = useState(initial.bookings);
   const [tab, setTab] = useState<"calendar" | "requests">("calendar");
   /** ตัวกรองตั้งต้นของตารางคำขอ จากการกดการ์ดตัวเลข · `n` เปลี่ยน = ตารางเริ่มใหม่ */
-  const [preset, setPreset] = useState<{ filter: Filter; fleets: string[]; n: number }>({ filter: "pending", fleets: [], n: 0 });
+  const [preset, setPreset] = useState<{
+    filter: Filter;
+    fleets: string[];
+    n: number;
+  }>({ filter: "pending", fleets: [], n: 0 });
   const [day, setDay] = useState<string | null>(null);
   const [book, setBook] = useState<BookTarget | null>(null);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [setup, setSetup] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [pending, start] = useTransition();
   const first = useRef(true);
   const today = todayIso();
@@ -145,31 +163,40 @@ export function LeaveView({
   const lead = new Date(ym.y, ym.m - 1, 1).getDay();
 
   const fleetPending = bookings.filter((b) => b.status === "pending");
-  const isOpen = scheduleIsOpen(settings.schedule);
+  /** ปฏิทิน = สถานะของลูกค้าที่เลือก (ปิดรายลูกค้าได้) · คำขอลา = ช่วงเวลารวม */
+  const isOpen = scheduleIsOpen(settings.schedule, undefined, tab === "calendar" ? (fleet ?? undefined) : undefined);
 
   const openBook = (date: string, cell: CalendarCell) =>
-    fleet && setBook({ fleet, date, plant: cell.plant, plantName: cell.plantName ?? cell.plant });
+    fleet &&
+    setBook({
+      fleet,
+      date,
+      plant: cell.plant,
+      plantName: cell.plantName ?? cell.plant,
+    });
 
   const afterChange = () => reload();
 
   return (
     <div className="flex animate-rise flex-col pb-6">
       <HeaderSlot>
-        <button
-          type="button"
-          onClick={() => setSetup(true)}
-          className="glass-btn flex h-10 flex-none items-center gap-2 rounded-xl px-3 text-13 font-semibold"
-          title="โควต้า · ช่วงเปิดรับจอง"
-        >
-          <Settings2 className="size-4" aria-hidden />
-          <span className="hidden sm:inline">ตั้งค่า</span>
-        </button>
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={() => setSetup(true)}
+            className="glass-btn flex h-10 flex-none items-center gap-2 rounded-xl px-3 text-13 font-semibold"
+            title="ช่วงเปิดรับจอง · เปิด/ปิดรายลูกค้า"
+          >
+            <Settings2 className="size-4" aria-hidden />
+            <span className="hidden sm:inline">ตั้งค่า</span>
+          </button>
+        ) : null}
       </HeaderSlot>
 
       {/* แถวบน: สาขา · เดือน · มุมมอง */}
       <div className="mt-3 flex flex-wrap items-center gap-3 border-b border-line pb-4">
         <div role="tablist" aria-label="สาขา" className="flex gap-1 rounded-xl bg-base-200 p-1">
-          {LEAVE_GROUPS.map((g) => (
+          {LEAVE_GROUPS.filter((g) => access.groups.includes(g.key)).map((g) => (
             <button
               key={g.key}
               role="tab"
@@ -177,7 +204,9 @@ export function LeaveView({
               aria-selected={group === g.key}
               onClick={() => pickGroup(g.key)}
               className={`h-9 rounded-lg px-4 text-13-5 transition ${
-                group === g.key ? "bg-base-100 font-semibold text-primary shadow-sm" : "text-mut hover:text-base-content"
+                group === g.key
+                  ? "bg-primary font-semibold text-primary-content shadow-sm"
+                  : "text-mut hover:bg-base-100/70 hover:text-base-content"
               }`}
             >
               {g.label}
@@ -186,13 +215,23 @@ export function LeaveView({
         </div>
 
         <div className="flex items-center gap-1">
-          <button type="button" aria-label="เดือนก่อน" onClick={() => shiftMonth(-1)} className="grid size-9 place-items-center rounded-lg text-mut hover:bg-base-200">
+          <button
+            type="button"
+            aria-label="เดือนก่อน"
+            onClick={() => shiftMonth(-1)}
+            className="grid size-9 place-items-center rounded-lg text-mut hover:bg-base-200"
+          >
             <ChevronLeft className="size-4.5" />
           </button>
           <span className="min-w-32 text-center text-14 font-semibold tabular-nums">
             {THAI_MONTHS[ym.m - 1]} {ym.y + 543}
           </span>
-          <button type="button" aria-label="เดือนถัดไป" onClick={() => shiftMonth(1)} className="grid size-9 place-items-center rounded-lg text-mut hover:bg-base-200">
+          <button
+            type="button"
+            aria-label="เดือนถัดไป"
+            onClick={() => shiftMonth(1)}
+            className="grid size-9 place-items-center rounded-lg text-mut hover:bg-base-200"
+          >
             <ChevronRight className="size-4.5" />
           </button>
           {pending ? <Loader2 className="ml-1 size-4 animate-spin text-mut" aria-label="กำลังโหลด" /> : null}
@@ -220,7 +259,9 @@ export function LeaveView({
               aria-selected={site === s.key}
               onClick={() => pickSite(s.key)}
               className={`h-8 rounded-lg border px-3.5 text-13 transition ${
-                site === s.key ? "border-primary bg-primary/10 font-semibold text-primary" : "border-line bg-base-100 text-mut hover:text-base-content"
+                site === s.key
+                  ? "border-primary bg-primary/10 font-semibold text-primary"
+                  : "border-line bg-base-100 text-mut hover:text-base-content"
               }`}
             >
               {s.label}
@@ -236,30 +277,36 @@ export function LeaveView({
             bookings={tab === "calendar" && fleet ? bookings.filter((b) => b.fleet === fleet) : bookings}
             scope={tab === "calendar" && fleet ? fleet : `ทุกลูกค้า · ${siteLabel(site)}`}
             onPick={(f) => {
-              setPreset((p) => ({ filter: f, fleets: tab === "calendar" && fleet ? [fleet] : [], n: p.n + 1 }));
+              setPreset((p) => ({
+                filter: f,
+                fleets: tab === "calendar" && fleet ? [fleet] : [],
+                n: p.n + 1,
+              }));
               setTab("requests");
             }}
           />
 
           {/* มุมมอง — อยู่ใต้ตัวเลข ติดกับเนื้อหาที่มันสลับ */}
-          <div className="flex gap-1 border-b border-line" role="tablist" aria-label="มุมมอง">
-            <TabBtn on={tab === "calendar"} onClick={() => setTab("calendar")} icon={<CalendarDays className="size-4" />}>
-              ปฏิทิน
-            </TabBtn>
-            <TabBtn on={tab === "requests"} onClick={() => setTab("requests")} icon={<Inbox className="size-4" />}>
-              คำขอลา
-              {fleetPending.length ? (
-                <span className="ml-1 rounded-full bg-accent px-1.5 text-11-5 font-semibold text-accent-content">{fleetPending.length}</span>
-              ) : null}
-            </TabBtn>
+          <div className="flex border-b border-line pb-3">
+            <div role="tablist" aria-label="มุมมอง" className="flex gap-1 rounded-xl bg-base-200 p-1">
+              <TabBtn on={tab === "calendar"} onClick={() => setTab("calendar")} icon={<CalendarDays className="size-4" />}>
+                ปฏิทิน
+              </TabBtn>
+              <TabBtn
+                on={tab === "requests"}
+                onClick={() => setTab("requests")}
+                icon={<Inbox className="size-4" />}
+                badge={fleetPending.length}
+              >
+                คำขอลา
+              </TabBtn>
+            </div>
           </div>
         </>
       ) : null}
 
       {siteFleets.length === 0 ? (
-        <div className="py-16 text-center text-13 text-mut">
-          ยังไม่มีข้อมูลวันลาของ {siteLabel(site)}
-        </div>
+        <div className="py-16 text-center text-13 text-mut">ยังไม่มีข้อมูลวันลาของ {siteLabel(site)}</div>
       ) : tab === "requests" ? (
         <RequestsTable
           key={preset.n}
@@ -270,7 +317,7 @@ export function LeaveView({
           site={site}
           year={ym.y}
           busy={pending}
-          onDecide={setDecision}
+          onDecide={canEdit ? setDecision : undefined}
         />
       ) : (
         <>
@@ -286,7 +333,9 @@ export function LeaveView({
                   setDay(null);
                 }}
                 className={`h-8 rounded-full border px-3.5 text-13 transition ${
-                  f === fleet ? "border-primary bg-primary font-semibold text-primary-content" : "border-line bg-base-100 hover:border-primary/50"
+                  f === fleet
+                    ? "border-primary bg-primary font-semibold text-primary-content"
+                    : "border-line bg-base-100 hover:border-primary/50"
                 }`}
               >
                 {f}
@@ -298,9 +347,23 @@ export function LeaveView({
                 {Math.round(quota.percentage * 100)}% · ลาได้ไม่เกิน {quota.maxLeavePerDriver} วัน/คน
               </span>
             ) : null}
+            {quota && canEdit ? (
+              <button
+                type="button"
+                onClick={() => setClearing(true)}
+                disabled={pending}
+                className="btn-danger inline-flex h-8 items-center gap-1.5 px-3 text-12-5"
+                title={`ลบคำขอลาและโควต้าของ ${fleet} เดือนนี้ทั้งหมด`}
+              >
+                <Trash2 className="size-3.5" aria-hidden />
+                ลบ
+              </button>
+            ) : null}
           </div>
 
-          {!quota && fleet ? (
+          {!quota && fleet && !canEdit ? (
+            <div className="py-16 text-center text-13 text-mut">{fleet} ยังไม่ได้ตั้งโควต้าเดือนนี้</div>
+          ) : !quota && fleet ? (
             <QuotaSetup fleet={fleet} year={ym.y} month={ym.m} defaultDrivers={driverCounts[fleet]} onDone={afterChange} />
           ) : (
             <div className="flex flex-col">
@@ -337,7 +400,11 @@ export function LeaveView({
                         <span className="flex w-full items-center justify-between">
                           <span
                             className={`text-13-5 font-semibold ${
-                              isToday ? "grid size-6.5 place-items-center rounded-lg bg-primary text-primary-content" : sunday ? "text-mut" : ""
+                              isToday
+                                ? "grid size-6.5 place-items-center rounded-lg bg-primary text-primary-content"
+                                : sunday
+                                  ? "text-mut"
+                                  : ""
                             }`}
                           >
                             {d}
@@ -348,7 +415,7 @@ export function LeaveView({
                           <Donut ratio={ratio} size={62} stroke={7}>
                             <span
                               className={`font-display text-14 font-semibold tabular-nums ${
-                                used === 0 ? "text-mut" : ratio >= 1 ? "text-[#9f1239]" : ratio >= 0.8 ? "text-[#c2410c]" : ""
+                                used === 0 ? "text-mut" : ratio >= 1 ? "text-error" : ratio >= 0.8 ? "text-accent" : ""
                               }`}
                             >
                               {Math.round(Math.min(1, ratio) * 100)}
@@ -363,10 +430,16 @@ export function LeaveView({
                   })}
                 </div>
                 <div className="mt-4 flex flex-wrap gap-4 text-12 text-mut">
-                  <Legend from="#2dd4bf" to="#0f766e">ยังว่าง</Legend>
-                  <Legend from="#fdba74" to="#c2410c">ใกล้เต็ม 80%+</Legend>
-                  <Legend from="#fb7185" to="#9f1239">เต็ม</Legend>
-                  <span className="ml-auto">กดวันเพื่อดูรายชื่อและจองลาให้ พจส.</span>
+                  <Legend from={TONE_STOPS.ok[0]} to={TONE_STOPS.ok[1]}>
+                    ยังว่าง
+                  </Legend>
+                  <Legend from={TONE_STOPS.near[0]} to={TONE_STOPS.near[1]}>
+                    ใกล้เต็ม 80%+
+                  </Legend>
+                  <Legend from={TONE_STOPS.full[0]} to={TONE_STOPS.full[1]}>
+                    เต็ม
+                  </Legend>
+                  <span className="ml-auto">{canEdit ? "กดวันเพื่อดูรายชื่อและจองลาให้ พจส." : "กดวันเพื่อดูรายชื่อ"}</span>
                 </div>
               </div>
 
@@ -374,8 +447,8 @@ export function LeaveView({
                 date={day}
                 cells={day ? (byDate.get(day) ?? []) : []}
                 limit={limit}
-                onBook={openBook}
-                onDecide={setDecision}
+                onBook={canEdit ? openBook : undefined}
+                onDecide={canEdit ? setDecision : undefined}
                 onClose={() => setDay(null)}
               />
             </div>
@@ -397,9 +470,25 @@ export function LeaveView({
         />
       ) : null}
 
+      {clearing && fleet ? (
+        <ClearMonthDialog
+          fleet={fleet}
+          year={ym.y}
+          month={ym.m}
+          cells={cells}
+          onClose={() => setClearing(false)}
+          onDone={() => {
+            setClearing(false);
+            setDay(null);
+            afterChange();
+          }}
+        />
+      ) : null}
+
       {decision ? (
         <DecisionDialog
           decision={decision}
+          fleets={siteFleets}
           onClose={() => setDecision(null)}
           onDone={() => {
             setDecision(null);
@@ -411,15 +500,15 @@ export function LeaveView({
       {setup ? (
         <SettingsDrawer
           settings={settings}
-          fleet={fleet}
-          year={ym.y}
-          month={ym.m}
-          quota={quota}
-          noPlant={!!fleet && driverCounts[fleet] !== undefined}
+          fleetsBySite={fleetsBySite}
           onClose={() => setSetup(false)}
           onSaved={(next) => {
-            if (next.settings) setSettings(next.settings);
-            afterChange();
+            setSettings(next);
+            // ปิดลูกค้าที่กำลังดูอยู่ → ย้ายไปลูกค้าแรกที่ยังเปิด
+            if (fleet && next.schedule.closedFleets.includes(fleet)) {
+              setFleet(fleetsBySite[site].find((f) => !next.schedule.closedFleets.includes(f)) ?? null);
+              setDay(null);
+            }
           }}
         />
       ) : null}
@@ -427,19 +516,40 @@ export function LeaveView({
   );
 }
 
-function TabBtn({ on, onClick, icon, children }: { on: boolean; onClick: () => void; icon: React.ReactNode; children: React.ReactNode }) {
+function TabBtn({
+  on,
+  onClick,
+  icon,
+  badge,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  badge?: number;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
       role="tab"
       aria-selected={on}
       onClick={onClick}
-      className={`-mb-px inline-flex h-11 items-center gap-1.5 border-b-2 px-3 text-13-5 transition ${
-        on ? "border-primary font-semibold text-primary" : "border-transparent text-mut hover:text-base-content"
+      className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-13-5 transition ${
+        on ? "bg-primary font-semibold text-primary-content shadow-sm" : "text-mut hover:bg-base-100/70 hover:text-base-content"
       }`}
     >
       {icon}
       {children}
+      {badge ? (
+        <span
+          className={`ml-0.5 rounded-full px-1.5 text-11-5 font-semibold tabular-nums ${
+            on ? "bg-primary-content text-primary" : "bg-accent text-accent-content"
+          }`}
+        >
+          {badge}
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -452,4 +562,3 @@ function Legend({ from, to, children }: { from: string; to: string; children: Re
     </span>
   );
 }
-

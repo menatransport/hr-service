@@ -147,7 +147,7 @@ export async function listBookings(fleets: string[], year: number, month?: numbe
     driverName: b.driver_name,
     fleet: b.fleet,
     plant: b.plant,
-    plantName: plantLabel(b.plant, b.plant_name),
+    plantName: plantLabel(b.plant, b.plant_name, b.fleet),
     leaveDate: String(b.leave_date).slice(0, 10),
     leaveType: b.leave_type,
     status: b.status,
@@ -179,7 +179,7 @@ export async function getCalendar(fleet: string, year: number, month: number): P
   return res.data.map((c) => ({
     date: String(c.date).slice(0, 10),
     plant: c.plant,
-    plantName: plantLabel(c.plant, c.plant_name),
+    plantName: plantLabel(c.plant, c.plant_name, fleet),
     quota: c.quota,
     used: c.used,
     remaining: c.remaining,
@@ -343,15 +343,29 @@ export async function updateMonthlyQuota(input: {
   });
 }
 
+export interface ClearedMonth {
+  deleted: { bookings: number; daily_quota: number; monthly_quota: number };
+  /** แถวที่ ncacdb ลบไป (คอลัมน์ตามตาราง) — เก็บเป็นสำเนาไว้กู้คืน */
+  backup: Record<"bookings" | "daily_quota" | "monthly_quota", Record<string, unknown>[]>;
+}
+
+/** ล้างทั้งเดือนของลูกค้า: คำขอลา + โควต้ารายวัน + โควต้าเดือนทุกเวอร์ชัน (ทรานแซกชันเดียว) */
+export async function clearMonth(fleet: string, year: number, month: number): Promise<ClearedMonth> {
+  return call<ClearedMonth>(`/leave-booking/monthly-quota/?${q({ fleet, year, month })}`, { method: "DELETE" });
+}
+
 /** ncacdb เก็บช่วงเปิดรับจองไว้ในหน่วยความจำ (หายเมื่อรีสตาร์ต) — hr-service เป็นเจ้าของค่า แล้วส่งไปทุกครั้งที่บันทึก */
 export async function pushSchedule(s: LeaveSchedule): Promise<void> {
-  await call("/leave-booking/system-schedule", { method: "POST", body: JSON.stringify(s) });
+  await call("/leave-booking/system-schedule", {
+    method: "POST",
+    body: JSON.stringify({ override: s.override, start: s.start, end: s.end, closed_fleets: s.closedFleets }),
+  });
 }
 
 export async function readRemoteSchedule(): Promise<LeaveSchedule | null> {
   try {
-    const s = await call<Partial<LeaveSchedule>>("/leave-booking/system-schedule");
-    return { override: !!s.override, start: s.start ?? "", end: s.end ?? "" };
+    const s = await call<Partial<Omit<LeaveSchedule, "closedFleets">> & { closed_fleets?: string[] }>("/leave-booking/system-schedule");
+    return { override: !!s.override, start: s.start ?? "", end: s.end ?? "", closedFleets: s.closed_fleets ?? [] };
   } catch {
     return null;
   }

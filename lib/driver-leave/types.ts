@@ -13,6 +13,8 @@
  */
 
 export const LEAVE_MENU = "driver-leave";
+/** สิทธิ์ย่อย “จัดการ” — อนุมัติ · จองให้ · โควต้า · ตั้งค่า (ไม่มี = ดูอย่างเดียว) */
+export const LEAVE_MANAGE = "driver-leave-manage";
 
 /** แท็บบนสุด — สาขา (สระบุรี+บางปะกง รวมเป็นแท็บเดียว เหมือนหน้าผู้สมัคร) */
 export const LEAVE_GROUPS = [
@@ -36,9 +38,8 @@ export const LEAVE_SITES = [
 
 /** แพล้นท์ของลูกค้าที่ไม่แยกแพล้นท์ (สระบุรี+บางปะกง) — ตรงกับ ncacdb `NO_PLANT` */
 export const NO_PLANT = "ALL";
-export const NO_PLANT_LABEL = "ไม่แยกแพล้นท์";
-
-export const plantLabel = (plant: string, name: string | null) => (plant === NO_PLANT ? NO_PLANT_LABEL : name);
+/** ลูกค้าที่ไม่แยกแพล้นท์ แสดงชื่อลูกค้าแทน (เช่น TDM, Feedmill) */
+export const plantLabel = (plant: string, name: string | null, fleet: string) => (plant === NO_PLANT ? fleet : name);
 
 export type LeaveSite = (typeof LEAVE_SITES)[number]["key"];
 
@@ -123,6 +124,8 @@ export interface LeaveSchedule {
   /** `YYYY-MM-DDTHH:mm` เวลาไทย · ว่าง = ไม่ได้ตั้ง */
   start: string;
   end: string;
+  /** ลูกค้าที่ปิดรับจอง — ปิดแม้อยู่ในช่วงเวลาหรือเปิดค้างไว้ (ncacdb `closed_fleets`) */
+  closedFleets: string[];
 }
 
 export interface LeaveSettings {
@@ -157,7 +160,8 @@ export function driverMonthlyLimit(year: number, month: number): number {
 }
 
 /** สถานะเปิดรับจองตอนนี้ — เหมือน `compute_status` ของ ncacdb (เวลาไม่มีโซน = เวลาไทย) */
-export function scheduleIsOpen(s: LeaveSchedule, now = new Date()): boolean {
+export function scheduleIsOpen(s: LeaveSchedule, now = new Date(), fleet?: string): boolean {
+  if (fleet && s.closedFleets.includes(fleet)) return false;
   if (s.override) return true;
   if (!s.start || !s.end) return false;
   const start = Date.parse(`${s.start}:00+07:00`);

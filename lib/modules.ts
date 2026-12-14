@@ -146,8 +146,16 @@ export const MODULES: ModuleGroup[] = [
         href: "/desk/driver-leave",
         section: "feedback",
         icon: CalendarDays,
-        soon: SOON,
         defaultOff: true,
+        actions: [
+          {
+            /* Bew 4 ธ.ค. 2569 — แก้ได้เฉพาะทีมจัดส่ง (ฝ่ายจัดส่งลาดกระบัง · ฝ่ายศูนย์ปฏิบัติการ สระบุรี/บางปะกง) */
+            id: "driver-leave-manage",
+            label: "จัดการวันลา",
+            desc: "อนุมัติ/ไม่อนุมัติ · จองให้ พจส. · ตั้งโควต้า · ตั้งค่าเปิดรับจอง · ไม่เห็น = ดูอย่างเดียว · แก้ได้เฉพาะสาขาของตัวเอง",
+            defaultOff: true,
+          },
+        ],
       },
       {
         id: "new-hire",

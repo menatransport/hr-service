@@ -2,11 +2,11 @@ import { useId } from "react";
 
 import { fillTone } from "@/lib/driver-leave/types";
 
-/** สีไล่ของโดนัทตามระดับ — ว่าง (teal) / ใกล้เต็ม 80%+ (ส้ม) / เต็ม (แดง) · ตรงกับแบบใน Claude Design */
+/** สีไล่ของโดนัทตามระดับ — ว่าง (teal) / ใกล้เต็ม 80%+ (ส้ม) / เต็ม (แดง) · token ธีม (ใส่ผ่าน `style` — แอตทริบิวต์ SVG ไม่รับ `var()`) */
 export const TONE_STOPS = {
-  ok: ["#2dd4bf", "#0f766e"],
-  near: ["#fdba74", "#c2410c"],
-  full: ["#fb7185", "#9f1239"],
+  ok: ["color-mix(in oklab, var(--color-primary) 60%, var(--color-base-100))", "var(--color-primary)"],
+  near: ["color-mix(in oklab, var(--color-accent) 55%, var(--color-base-100))", "var(--color-accent)"],
+  full: ["color-mix(in oklab, var(--color-error) 55%, var(--color-base-100))", "var(--color-error)"],
 } as const;
 
 /**
@@ -50,8 +50,8 @@ export function Donut({
       >
         <defs>
           <linearGradient id={gid} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor={c1} />
-            <stop offset="1" stopColor={c2} />
+            <stop offset="0" style={{ stopColor: c1 }} />
+            <stop offset="1" style={{ stopColor: c2 }} />
           </linearGradient>
         </defs>
         <circle
@@ -68,7 +68,7 @@ export function Donut({
             cy={size / 2}
             r={r}
             fill="none"
-            stroke={c1}
+            style={{ stroke: c1 }}
             strokeOpacity={0.35}
             strokeWidth={stroke}
             strokeLinecap="round"
@@ -81,7 +81,7 @@ export function Donut({
             cy={size / 2}
             r={r}
             fill="none"
-            stroke={invert ? "#ffffff" : `url(#${gid})`}
+            style={{ stroke: invert ? "var(--color-primary-content)" : `url(#${gid})` }}
             strokeWidth={stroke}
             strokeLinecap="round"
             strokeDasharray={dash(p)}

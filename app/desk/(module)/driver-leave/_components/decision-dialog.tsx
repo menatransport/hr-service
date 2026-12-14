@@ -27,7 +27,18 @@ const TITLE = {
   revoke: "ยกเลิกการอนุมัติ",
 };
 
-export function DecisionDialog({ decision, onClose, onDone }: { decision: Decision; onClose: () => void; onDone: () => void }) {
+export function DecisionDialog({
+  decision,
+  fleets,
+  onClose,
+  onDone,
+}: {
+  decision: Decision;
+  /** ลูกค้าของสาขาที่เปิดอยู่ — ให้ server เช็กว่าแก้สาขานี้ได้ */
+  fleets: string[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const [remark, setRemark] = useState("");
   const [typed, setTyped] = useState("");
   const [busy, start] = useTransition();
@@ -35,7 +46,7 @@ export function DecisionDialog({ decision, onClose, onDone }: { decision: Decisi
 
   const submit = (status: "approve" | "reject") =>
     start(async () => {
-      const res = await setStatusAction(ids, status, remark);
+      const res = await setStatusAction(ids, status, remark, fleets);
       if (!res.ok) {
         void toastError("บันทึกไม่สำเร็จ", res.error);
         return;

@@ -153,7 +153,7 @@ export function QuotaForm({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-12-5 text-mut tabular-nums">
-          {valid ? `${n.toLocaleString("th-TH")} คน × ${pct}% = ${daily} คน/วัน` : "กรอกจำนวน พจส. เพื่อคำนวณโควต้า"}
+          {valid ? `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",")} คน × ${pct}% = ${daily} คน/วัน` : "กรอกจำนวน พจส. เพื่อคำนวณโควต้า"}
         </span>
         <button
           type="button"

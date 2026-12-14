@@ -194,6 +194,15 @@
   --color-series-a: #a35a08;
   --color-series-b: #0d9488;
 
+  /* สีประจำวันแบบไทย อา → ส (แถบบนป้ายวันลา · จองวันลา พจส.) */
+  --color-day-0: #e11d48;
+  --color-day-1: #eab308;
+  --color-day-2: #ec4899;
+  --color-day-3: #16a34a;
+  --color-day-4: #f97316;
+  --color-day-5: #0ea5e9;
+  --color-day-6: #8b5cf6;
+
   /**
    * case-status chips (สถานะเคส swatch in the design doc)
    *
@@ -402,6 +411,14 @@
 
   --color-series-a: #e0913f;
   --color-series-b: #2fc7b4;
+
+  --color-day-0: #fb7185;
+  --color-day-1: #facc15;
+  --color-day-2: #f472b6;
+  --color-day-3: #4ade80;
+  --color-day-4: #fb923c;
+  --color-day-5: #38bdf8;
+  --color-day-6: #a78bfa;
 
   --color-st-new: #1e2c3e;
   --color-st-new-ink: #9cc2f5;
