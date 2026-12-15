@@ -113,6 +113,7 @@ import {
 import { ADMIN_ROOT } from "@/app/recruitment/_lib/admin-nav";
 import { thaiNumericCompare } from "@/lib/thai-order";
 import { mixerExperience, type MixerTone } from "@/app/recruitment/_lib/mixer-experience";
+import { NO_BRAND, vehicleBrand } from "@/app/recruitment/_lib/requisitions/vehicle-brand";
 
 /**
  * หน้า “ผู้สมัคร” — ตารางแบบสเปรดชีตที่ฝ่ายบุคคลทำงานได้จบในตารางเดียว
@@ -325,6 +326,15 @@ const COLUMNS = [
     text: (a: Row) => (a.trainee ? vehicleReadiness(a.trainee, a.trainee.repair)?.label : undefined) ?? "ยังไม่มีรถ",
   },
   {
+    /* ยี่ห้อรถ (รวมสะกดแล้ว `vehicleBrand`) คอลัมน์แยกจากสถานะรถ ให้กรองตามยี่ห้อได้ (Bew 15 ธ.ค. 2569) */
+    id: "brand",
+    label: "ยี่ห้อรถ",
+    width: "min-w-[96px]",
+    asc: "A → Z",
+    desc: "Z → A",
+    text: (a: Row) => (a.trainee?.vehicle ? vehicleBrand(a.trainee.vehicle.brand) : "ยังไม่มีรถ"),
+  },
+  {
     /* ผลตรวจประวัติอาชญากรรมจากชีตตรวจประวัติ (Bew 9 พ.ย. 2569) — โหลดทีละแถวตอนแถวขึ้นจอ
        จึงกรอง/เรียงไม่ได้ (`noFilter`) · รายละเอียดคดีอยู่ในปุ่ม (`CriminalRecordButton`) */
     id: "criminal",
@@ -505,7 +515,7 @@ const TRAINING_COLUMNS: ColumnId[] = ["jr", "trainingStart"];
 const reserveColumns = (site?: RecruitSite): ColumnId[] => (site === "saraburi-bangpakong" ? ["customer"] : ["customer", "plant"]);
 
 /** คอลัมน์ผู้ฝึกงาน — โผล่เฉพาะตอนกรอง “ฝึกงาน” อย่างเดียว (Bew 5 พ.ย. 2569) */
-const TRAINEE_COLUMNS: ColumnId[] = ["drivercode", "position", "customer", "plant", "trainer", "trainDays", "orientation", "st", "vehicle", "criminal", "mixerExp"];
+const TRAINEE_COLUMNS: ColumnId[] = ["drivercode", "position", "customer", "plant", "trainer", "trainDays", "orientation", "st", "vehicle", "brand", "criminal", "mixerExp"];
 
 /**
  * มุมมองฝึกงานมีลำดับคอลัมน์ของตัวเอง (Bew 5 พ.ย. 2569) — รหัสพนักงานย้ายไปอยู่ใต้ชื่อ · JR ตำแหน่ง ลูกค้า แพล้นท์ ต่อจากชื่อ
@@ -525,6 +535,7 @@ const TRAINEE_ORDER: ColumnId[] = [
   "orientation",
   "st",
   "vehicle",
+  "brand",
   "criminal",
   "mixerExp",
   "status",
@@ -592,6 +603,7 @@ function candidateXlsxColumns(
     ...(waiting ? [] : progress),
     { header: "ทะเบียนรถ", width: 14, value: (a) => a.trainee?.vehicle?.plateNo },
     { header: "เบอร์รถ", width: 10, kind: "code", value: (a) => a.trainee?.vehicle?.code },
+    { header: "ยี่ห้อรถ", width: 14, value: (a) => (a.trainee?.vehicle ? text("brand")(a) : "") },
     {
       header: "สถานะรถ",
       width: 18,
@@ -1739,6 +1751,16 @@ export function CandidatesView({
                         )}
                       </td>
                     );
+                  case "brand": {
+                    const brand = t?.vehicle ? vehicleBrand(t.vehicle.brand) : null;
+                    return (
+                      <td className="px-3 py-1.5">
+                        <span className={`whitespace-nowrap ${brand && brand !== NO_BRAND ? "" : "text-mut"}`}>
+                          {brand === null ? "—" : brand === NO_BRAND ? "ไม่ระบุ" : brand}
+                        </span>
+                      </td>
+                    );
+                  }
                   case "criminal":
                     return (
                       <td className="px-2 py-1.5">

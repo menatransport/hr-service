@@ -55,6 +55,7 @@ import {
   type StepState,
   type Tab,
 } from "@/app/recruitment/_lib/requisitions/onboarding";
+import { NO_BRAND, vehicleBrand } from "@/app/recruitment/_lib/requisitions/vehicle-brand";
 import {
   customerLabel,
   hireTypeLabel,
@@ -176,6 +177,13 @@ const C = {
     label: "ทะเบียนรถ",
     width: "min-w-[130px]",
     text: (r) => r.vehicle?.plateNo || r.vehicle?.code || DASH,
+  },
+  /* ยี่ห้อรถ (รวมสะกดแล้ว `vehicleBrand`) — คอลัมน์ต่อจากทะเบียน/สถานะรถ ให้กรองตามยี่ห้อได้ (Bew 15 ธ.ค. 2569) */
+  brand: {
+    id: "brand",
+    label: "ยี่ห้อรถ",
+    width: "min-w-[96px]",
+    text: (r) => (r.vehicle ? vehicleBrand(r.vehicle.brand) : DASH),
   },
   /* สถานะรถ 2 กลุ่มจากบอร์ดซ่อม (`vehicleReadiness`) — กรองได้ · เหตุผล/กำหนดเสร็จซ้อนใต้ป้าย · ไม่มีรถ = — */
   repair: {
@@ -333,22 +341,22 @@ const C = {
 
 const COLUMNS: Record<Stage, Col[]> = {
   /* ตำแหน่งอยู่หน้าลูกค้าทุกแท็บ (Bew 12 พ.ย. 2569) */
-  open: [C.code, C.waiting, C.requested, C.requester, C.position, C.customer, C.plant, C.hireType, C.vehicle, C.repair, C.trainer],
+  open: [C.code, C.waiting, C.requested, C.requester, C.position, C.customer, C.plant, C.hireType, C.vehicle, C.brand, C.repair, C.trainer],
   /* รอฝึกงาน = คอลัมน์ชุดเดียวกับแท็บฝึกงาน ไม่มี ฝึกมา/ปฐมนิเทศ/ST (Bew 5 พ.ย. 2569) · สถานะ = สถานะใบสมัคร */
   recruiting: [
     C.trainee, C.jr, C.position, C.customer, C.plant, C.trainOwner, C.trainPhone, C.trainTrainer,
-    C.trainOn, C.car, { ...C.appStatus, label: "สถานะ", width: "min-w-[108px]" },
+    C.trainOn, C.car, C.brand, { ...C.appStatus, label: "สถานะ", width: "min-w-[108px]" },
   ],
   /* ลำดับ/ป้ายตามมุมมองฝึกงานของหน้าผู้สมัคร (`TRAINEE_ORDER`) · สถานะ = ฝึกงาน/รอรับรถ */
   training: [
     C.trainee, C.jr, C.position, C.customer, C.plant, C.trainOwner, C.trainPhone, C.trainTrainer,
-    C.trainOn, C.trainDays, C.orientation, C.st, C.car, C.trainStatus,
+    C.trainOn, C.trainDays, C.orientation, C.st, C.car, C.brand, C.trainStatus,
   ],
   /* ข้อมูลคนอยู่ทะเบียน พจส. แล้ว — แท็บนี้เก็บแค่ผลของ onboarding
      · คน → งาน (สาขา ตำแหน่ง ลูกค้า แพล้นท์ รถ ครูฝึก) → วันที่ → สถานะท้าย แบบแท็บฝึกงาน (Bew 10 พ.ย. 2569) */
   working: [
     C.driver, C.code, C.branch, C.position, C.customer, C.plant,
-    { ...C.vehicle, label: "ทะเบียนรถ/เบอร์รถ" }, C.trainer,
+    { ...C.vehicle, label: "ทะเบียนรถ/เบอร์รถ" }, C.brand, C.trainer,
     C.start, C.handover, C.days, C.driverStatus,
   ],
   ended: [C.name, C.code, C.customer, C.plant, C.start, C.end, C.endOn, C.atms],
@@ -417,6 +425,7 @@ const XLSX: Record<string, XlsxColumn<Row>[]> = {
     { header: "ทะเบียนรถ", width: 14, kind: "code", value: (r) => r.vehicle?.plateNo },
     { header: "เบอร์รถ", width: 10, kind: "code", value: (r) => r.vehicle?.code },
   ],
+  brand: [{ header: "ยี่ห้อรถ", width: 14, value: (r) => (r.vehicle ? C.brand.text(r) : "") }],
   repair: [
     { header: "สถานะรถ", width: 18, kind: "status", value: C.repair.text, tone: (r) => (r.repair ? "warn" : r.vehicle ? "ok" : null) },
     { header: "เหตุผล", width: 18, value: (r) => r.repair?.label ?? "" },
@@ -1389,6 +1398,8 @@ function Cell({ column, row, onOpen }: { column: Col; row: Row; onOpen: () => vo
       return <span className={row.atms?.exited ? "text-alert" : text === DASH ? "text-mut" : ""}>{text}</span>;
     case "position":
       return <PositionTag value={text} />;
+    case "brand":
+      return <span className={`whitespace-nowrap ${text === DASH || text === NO_BRAND ? "text-mut" : ""}`}>{text === NO_BRAND ? "ไม่ระบุ" : text}</span>;
     default:
       return <span className={text === DASH ? "text-mut" : ""}>{text}</span>;
   }
