@@ -79,12 +79,30 @@ export interface DocSignature {
 
 export type DocSignatures = Partial<Record<SignKey, DocSignature>>;
 
+/** ลายเซ็นของฉันหนึ่งแบบ — เก็บได้หลายแบบ ตั้งชื่อได้ (Bew 15 ธ.ค. 2569) */
+export interface MySignatureItem {
+  id: string;
+  /** ชื่อแบบ เช่น “ลายเซ็นเต็ม” “ลายเซ็นย่อ” */
+  label: string;
+  image: string;
+  createdAt: string;
+}
+
+/** เก็บลายเซ็นของฉันได้ไม่เกินกี่แบบ */
+export const MAX_MY_SIGNATURES = 5;
+/** ชื่อแบบยาวไม่เกิน */
+export const MAX_SIGNATURE_LABEL = 40;
+
 /** ลายเซ็นเจ้าหน้าที่ตาม session — `GET /api/recruitment/my-signature` */
 export interface MySignature {
   employeeId: string;
   name: string;
   position: string;
-  /** `null` = ยังไม่เคยบันทึกลายเซ็น */
+  /** ทุกแบบ — แบบหลักอยู่บนสุด */
+  items: MySignatureItem[];
+  /** แบบหลัก · `null` = ยังไม่มีลายเซ็น */
+  defaultId: string | null;
+  /** รูปของแบบหลัก (ไว้ให้ของเดิมอ่าน) · `null` = ยังไม่เคยบันทึกลายเซ็น */
   image: string | null;
   updatedAt: string | null;
 }

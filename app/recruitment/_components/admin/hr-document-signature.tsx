@@ -1,7 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarClock, Eraser, ImageUp, PenLine, UserPen, UserRound, X } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronDown,
+  Eraser,
+  ImageUp,
+  PenLine,
+  Plus,
+  Settings2,
+  Star,
+  Trash2,
+  UserPen,
+  UserRound,
+  X,
+} from "lucide-react";
 
 import { ModalShell } from "@/components/ui/modal-shell";
 import {
@@ -19,7 +32,9 @@ import { alertError, confirm, runAction } from "@/lib/swal";
 import { thaiShortDateTime } from "@/app/recruitment/_lib/hr-documents";
 import {
   DOC_SIGN_SLOTS,
+  MAX_MY_SIGNATURES,
   MAX_SIGNATURE_CHARS,
+  MAX_SIGNATURE_LABEL,
   signKey,
   type DocSignature,
   type DocSignatures,
@@ -34,6 +49,7 @@ import type { HrDocId } from "@/app/recruitment/_lib/hr-documents";
  *
  * - `useMySignature()` ลายเซ็นของเจ้าหน้าที่ตาม session (โหลดครั้งเดียวตอนเปิดกล่อง)
  * - `SignaturePanel` แผงซ้าย: ทุกช่องลงนามของฉบับที่เลือก (ตั้งลายเซ็นของฉันผ่านช่องเจ้าหน้าที่)
+ * - `MySignaturesModal` ลายเซ็นของฉันหลายแบบ — เพิ่ม · ตั้งชื่อ · ตั้งแบบหลัก · ลบ (15 ธ.ค. 2569)
  * - `SignaturePadModal` เขียนเซ็นบนจอ หรืออัปโหลดรูปลายเซ็น (ตัดพื้นขาวให้เอง)
  * - วันเวลาที่ลงนามเลือกย้อนหลังได้ (ค่าตั้งต้น = ตอนนี้) ในตัวเขียน และแก้ทีหลังได้ที่ “เซ็นเมื่อ …”
  *   ของแต่ละแถว — `signed-at-picker.tsx` (Bew 12 พ.ย. 2569)
@@ -82,26 +98,41 @@ export function useMySignature(enabled: boolean) {
     void load();
   }, [enabled, load]);
 
-  /** บันทึก/เปลี่ยนลายเซ็นของฉัน — โยน error ต่อ */
-  async function save(image: string): Promise<MySignature> {
-    const me = await requestJson<MySignature>(
-      MY_SIGNATURE,
-      { method: "PUT", body: { image } },
-      "บันทึกลายเซ็นของฉันไม่สำเร็จ",
-    );
+  async function call(url: string, init: Parameters<typeof requestJson>[1], failure: string) {
+    const me = await requestJson<MySignature>(url, init, failure);
     setState({ status: "ready", me });
     return me;
   }
 
-  return { state, reload: load, save };
+  /** เพิ่มลายเซ็นแบบใหม่ — โยน error ต่อ */
+  const add = (image: string, label: string) =>
+    call(MY_SIGNATURE, { method: "POST", body: { image, label } }, "บันทึกลายเซ็นของฉันไม่สำเร็จ");
+
+  /** เปลี่ยนชื่อ / ตั้งเป็นแบบหลัก — โยน error ต่อ */
+  const update = (id: string, patch: { label?: string; default?: true }) =>
+    call(
+      `${MY_SIGNATURE}/${encodeURIComponent(id)}`,
+      { method: "PATCH", body: patch },
+      "แก้ลายเซ็นของฉันไม่สำเร็จ",
+    );
+
+  /** ลบแบบเดียว — โยน error ต่อ */
+  const remove = (id: string) =>
+    call(
+      `${MY_SIGNATURE}/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+      "ลบลายเซ็นของฉันไม่สำเร็จ",
+    );
+
+  return { state, reload: load, add, update, remove };
 }
 
 type MySignatureStore = ReturnType<typeof useMySignature>;
 
 /* ------------------------------------------------------------------ แผงซ้าย */
 
-/** ช่องที่ตัวเขียนลายเซ็นเปิดค้างอยู่ */
-type PadTarget = { kind: "slot"; slot: SignSlot };
+/** ตัวเขียนลายเซ็นเปิดค้างอยู่ให้ — ช่องลงนาม หรือเพิ่มแบบใหม่จากกล่องลายเซ็นของฉัน */
+type PadTarget = { kind: "slot"; slot: SignSlot } | { kind: "mine" };
 
 export function SignaturePanel({
   doc,
@@ -133,7 +164,11 @@ export function SignaturePanel({
   /** แถวที่เปิดช่องพิมพ์ชื่ออยู่ */
   const [naming, setNaming] = useState<SignSlot["role"] | null>(null);
   const [savingMine, setSavingMine] = useState(false);
+  /** ช่องที่เปิดรายการให้เลือกแบบลายเซ็นอยู่ (มีมากกว่าหนึ่งแบบ) */
+  const [picking, setPicking] = useState<SignSlot["role"] | null>(null);
+  const [managing, setManaging] = useState(false);
   const me = mine.state.status === "ready" ? mine.state.me : null;
+  const myItems = me?.items ?? [];
 
   if (!slots.length) return null;
 
@@ -157,9 +192,17 @@ export function SignaturePanel({
     signedAt,
   });
 
-  /** ช่องเจ้าหน้าที่: มีลายเซ็นของฉันแล้ว = ลงทันที · ยังไม่มี = เปิดตัวเขียนพร้อมจำไว้ */
-  async function signAsMe(slot: SignSlot) {
+  /**
+   * ช่องเจ้าหน้าที่: ไม่มีลายเซ็นของฉัน = เปิดตัวเขียนพร้อมจำไว้ · มีแบบเดียว = ลงทันที ·
+   * หลายแบบ = เปิดรายการให้เลือกก่อน (`image` ที่ส่งมา = แบบที่เลือกแล้ว)
+   */
+  async function signAsMe(slot: SignSlot, image?: string) {
     if (!me) return;
+    if (!image && myItems.length > 1) {
+      setPicking((v) => (v === slot.role ? null : slot.role));
+      return;
+    }
+    setPicking(null);
     const twin = slots.find(
       (s) =>
         s.role !== slot.role &&
@@ -175,15 +218,16 @@ export function SignaturePanel({
       }))
     )
       return;
-    if (me.image) onSign(signKey(doc, slot.role), staffSignature(slot, me.image));
+    const pick = image ?? me.image;
+    if (pick) onSign(signKey(doc, slot.role), staffSignature(slot, pick));
     else setPad({ kind: "slot", slot });
   }
 
-  async function finishPad(image: string, remember: boolean, signedAt: string) {
+  async function finishPad(image: string, remember: boolean, signedAt: string, label: string) {
     const target = pad;
     if (!target) return;
 
-    if (remember) {
+    if (remember || target.kind === "mine") {
       const out = await runAction({
         confirm: false,
         success: false,
@@ -191,13 +235,17 @@ export function SignaturePanel({
         run: async () => {
           setSavingMine(true);
           try {
-            return await mine.save(image);
+            return await mine.add(image, label);
           } finally {
             setSavingMine(false);
           }
         },
       });
       if (out.status !== "done") return;
+    }
+    if (target.kind === "mine") {
+      setPad(null);
+      return;
     }
 
     onSign(
@@ -217,15 +265,28 @@ export function SignaturePanel({
 
   return (
     <div className="flex flex-col gap-2.5">
-      <p className="flex items-baseline justify-between gap-2 text-12-5 font-medium">
-        ลายเซ็น
-        <span className="text-11 font-normal text-mut">
-          กดบันทึกเพื่อเก็บลายเซ็นในเอกสาร
-        </span>
-      </p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="flex flex-col text-12-5 font-medium">
+          ลายเซ็น
+          <span className="text-11 font-normal text-mut">
+            กดบันทึกเพื่อเก็บลายเซ็นในเอกสาร
+          </span>
+        </p>
+        {me ? (
+          <button
+            type="button"
+            onClick={() => setManaging(true)}
+            title="เพิ่ม ตั้งชื่อ ตั้งแบบหลัก หรือลบลายเซ็นของฉัน"
+            className="flex flex-none items-center gap-1 rounded-selector px-1.5 py-1 text-11-5 text-mut transition-colors hover:bg-base-200 hover:text-primary"
+          >
+            <Settings2 size={12} strokeWidth={2} aria-hidden />
+            ลายเซ็นของฉัน ({myItems.length})
+          </button>
+        ) : null}
+      </div>
 
-      {/* ไม่มีการ์ด “ลายเซ็นของฉัน” แยก (Bew — เดี๋ยวงง) · ตั้ง/เปลี่ยนลายเซ็นของฉันทำผ่าน
-          ปุ่มของช่องเจ้าหน้าที่เท่านั้น · โหลดไม่สำเร็จเท่านั้นถึงขึ้นแถบให้ลองใหม่ */}
+      {/* ไม่มีการ์ด “ลายเซ็นของฉัน” แยก (Bew — เดี๋ยวงง) · จัดการหลายแบบผ่านลิงก์เล็กบนหัวแผง
+          (15 ธ.ค. 2569) · โหลดไม่สำเร็จเท่านั้นถึงขึ้นแถบให้ลองใหม่ */}
       {mine.state.status === "loading" ? (
         <SignatureLoader size="sm" label="กำลังโหลดลายเซ็นของฉัน…" />
       ) : mine.state.status === "error" ? (
@@ -338,6 +399,14 @@ export function SignaturePanel({
                     >
                       <UserRound size={12} strokeWidth={2} aria-hidden />
                       {me?.image ? "ใช้ลายเซ็นของฉัน" : "ตั้งลายเซ็นแล้วเซ็น"}
+                      {myItems.length > 1 ? (
+                        <ChevronDown
+                          size={12}
+                          strokeWidth={2}
+                          aria-hidden
+                          className={`transition-transform ${picking === slot.role ? "rotate-180" : ""}`}
+                        />
+                      ) : null}
                     </button>
                   ) : (
                     <button
@@ -362,12 +431,51 @@ export function SignaturePanel({
                   ) : null}
                 </div>
               )}
+              {!sig && slot.staff && picking === slot.role ? (
+                <ul aria-label="เลือกแบบลายเซ็น" className="flex flex-col gap-1">
+                  {myItems.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => void signAsMe(slot, item.image)}
+                        className="flex w-full items-center gap-2.5 rounded-selector border border-line p-1 text-left transition-colors hover:border-primary/40 hover:bg-base-200"
+                      >
+                        <SignaturePreview image={item.image} />
+                        <span className="min-w-0 flex-1 truncate text-12">{item.label}</span>
+                        {item.id === me?.defaultId ? (
+                          <span className="flex-none pr-1 text-10-5 text-mut">หลัก</span>
+                        ) : null}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </li>
           );
         })}
       </ul>
 
-      {pad ? (
+      {/* กล่องจัดการอยู่ก่อนตัวเขียน — ตัวเขียนที่เปิดจากกล่องนี้ต้องซ้อนอยู่บน */}
+      {managing && me ? (
+        <MySignaturesModal
+          mine={mine}
+          me={me}
+          onAdd={() => setPad({ kind: "mine" })}
+          onClose={() => setManaging(false)}
+        />
+      ) : null}
+      {pad?.kind === "mine" ? (
+        <SignaturePadModal
+          title="เพิ่มลายเซ็นของฉัน"
+          subtitle="ตั้งชื่อให้จำง่าย เช่น ลายเซ็นเต็ม · ลายเซ็นย่อ — ตอนเซ็นเลือกแบบได้"
+          remember="always"
+          labelDefault={myItems.length ? `ลายเซ็น ${myItems.length + 1}` : "ลายเซ็นหลัก"}
+          onDone={(image, remember, signedAt, label) =>
+            void finishPad(image, remember, signedAt, label)
+          }
+          onClose={() => setPad(null)}
+        />
+      ) : pad ? (
         <SignaturePadModal
           title={
             pad.slot.staff
@@ -382,15 +490,24 @@ export function SignaturePanel({
                     : "ชื่อใต้ลายเซ็นอ่านจากบัญชีที่ล็อกอิน"
                 } · ${
                   me?.image
-                    ? "ติ๊กด้านล่างถ้าจะใช้แทนลายเซ็นเดิมของคุณ"
+                    ? "ติ๊กด้านล่างถ้าจะเก็บเป็นลายเซ็นแบบใหม่"
                     : "ลายเซ็นนี้จะจำไว้ให้ ครั้งหน้ากดเซ็นได้ทันที"
                 }`
               : "ให้ผู้สมัครเซ็นบนจอ หรืออัปโหลดรูปลายเซ็น — ชื่อใต้ลายเซ็นดึงจากชื่อผู้สมัคร"
           }
           /* ช่องเจ้าหน้าที่ที่ยังไม่มีลายเซ็นของฉัน: ติ๊กจำไว้ให้ตั้งต้น */
-          remember={pad.slot.staff ? (me?.image ? "off" : "on") : "hidden"}
+          remember={
+            !pad.slot.staff || myItems.length >= MAX_MY_SIGNATURES
+              ? "hidden"
+              : me?.image
+                ? "off"
+                : "on"
+          }
+          labelDefault={myItems.length ? `ลายเซ็น ${myItems.length + 1}` : "ลายเซ็นหลัก"}
           pickSignedAt
-          onDone={(image, remember, signedAt) => void finishPad(image, remember, signedAt)}
+          onDone={(image, remember, signedAt, label) =>
+            void finishPad(image, remember, signedAt, label)
+          }
           onClose={() => setPad(null)}
         />
       ) : null}
@@ -443,34 +560,189 @@ function SignaturePreview({
   );
 }
 
+/* ------------------------------------------------------- ลายเซ็นของฉันหลายแบบ */
+
+function MySignaturesModal({
+  mine,
+  me,
+  onAdd,
+  onClose,
+}: {
+  mine: MySignatureStore;
+  me: MySignature;
+  onAdd: () => void;
+  onClose: () => void;
+}) {
+  /** ชื่อที่กำลังพิมพ์ของแต่ละแบบ — บันทึกตอนออกจากช่อง */
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  async function act(failureTitle: string, run: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await runAction({ confirm: false, success: false, failureTitle, run });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function rename(id: string, current: string) {
+    const next = drafts[id]?.trim();
+    setDrafts((d) => {
+      const rest = { ...d };
+      delete rest[id];
+      return rest;
+    });
+    if (!next || next === current) return;
+    void act("แก้ชื่อลายเซ็นไม่สำเร็จ", () => mine.update(id, { label: next }));
+  }
+
+  async function remove(id: string, label: string) {
+    const yes = await confirm({
+      title: `ลบ “${label}”?`,
+      text: "เอกสารที่เซ็นด้วยแบบนี้ไปแล้วไม่เปลี่ยน",
+      confirmText: "ลบ",
+      tone: "warn",
+    });
+    if (yes) await act("ลบลายเซ็นไม่สำเร็จ", () => mine.remove(id));
+  }
+
+  const full = me.items.length >= MAX_MY_SIGNATURES;
+
+  return (
+    <ModalShell
+      title="ลายเซ็นของฉัน"
+      subtitle={`เก็บได้ ${MAX_MY_SIGNATURES} แบบ · แบบหลักขึ้นก่อนตอนกด “ใช้ลายเซ็นของฉัน” — เปลี่ยน/ลบที่นี่ไม่กระทบเอกสารที่เซ็นไปแล้ว`}
+      onClose={onClose}
+      width="520px"
+      tone="plain"
+      footer={
+        <div className="flex w-full items-center justify-between gap-3">
+          <span className="text-11-5 text-mut">
+            {full
+              ? "เต็มแล้ว — ลบแบบที่ไม่ใช้ก่อนเพิ่มใหม่"
+              : `${me.items.length}/${MAX_MY_SIGNATURES} แบบ`}
+          </span>
+          <button
+            type="button"
+            onClick={onAdd}
+            disabled={full || busy}
+            className="btn-pri flex items-center gap-1.5 px-3.5 py-2 text-13 font-medium disabled:bg-none disabled:opacity-60"
+          >
+            <Plus size={14} strokeWidth={2} aria-hidden />
+            เพิ่มลายเซ็น
+          </button>
+        </div>
+      }
+    >
+      {me.items.length ? (
+        <ul className="flex flex-col gap-2">
+          {me.items.map((item) => {
+            const main = item.id === me.defaultId;
+            return (
+              <li
+                key={item.id}
+                className="flex items-center gap-2.5 rounded-field border border-line p-2"
+              >
+                <SignaturePreview image={item.image} />
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <input
+                    type="text"
+                    value={drafts[item.id] ?? item.label}
+                    maxLength={MAX_SIGNATURE_LABEL}
+                    disabled={busy}
+                    aria-label="ชื่อลายเซ็น"
+                    title="กดเพื่อแก้ชื่อ"
+                    onChange={(e) => setDrafts((d) => ({ ...d, [item.id]: e.target.value }))}
+                    onBlur={() => rename(item.id, item.label)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                    className="field-ring w-full rounded-field border border-transparent bg-transparent px-1.5 py-1 text-12-5 font-medium hover:border-line focus:border-line"
+                  />
+                  <span className="px-1.5 text-10-5 text-mut tabular-nums">
+                    เพิ่มเมื่อ {thaiShortDateTime(item.createdAt)}
+                  </span>
+                </div>
+                {main ? (
+                  <span className="flex flex-none items-center gap-1 px-1.5 text-11-5 text-primary">
+                    <Star size={12} strokeWidth={2} aria-hidden className="fill-current" />
+                    หลัก
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void act("ตั้งแบบหลักไม่สำเร็จ", () =>
+                        mine.update(item.id, { default: true }),
+                      )
+                    }
+                    className="flex flex-none items-center gap-1 rounded-selector px-1.5 py-1 text-11-5 text-mut transition-colors hover:bg-base-200 hover:text-primary"
+                  >
+                    <Star size={12} strokeWidth={2} aria-hidden />
+                    ตั้งเป็นหลัก
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void remove(item.id, item.label)}
+                  title="ลบลายเซ็นแบบนี้"
+                  aria-label={`ลบ ${item.label}`}
+                  className="flex flex-none items-center rounded-selector p-1.5 text-mut transition-colors hover:bg-base-200 hover:text-alert"
+                >
+                  <Trash2 size={13} strokeWidth={2} aria-hidden />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="rounded-field border border-dashed border-line px-3 py-6 text-center text-12-5 text-mut">
+          ยังไม่มีลายเซ็น — กด “เพิ่มลายเซ็น” เพื่อเขียนบนจอหรืออัปโหลดรูป
+        </p>
+      )}
+      {busy ? <SignatureLoaderOverlay label="กำลังบันทึก…" /> : null}
+    </ModalShell>
+  );
+}
+
 /* ------------------------------------------------------------ ตัวเขียน/อัปโหลด */
 
 export function SignaturePadModal({
   title,
   subtitle,
   remember: rememberMode,
+  labelDefault = "",
   pickSignedAt = false,
   onDone,
   onClose,
 }: {
   title: string;
   subtitle: string;
-  /** ช่องติ๊ก “จำเป็นลายเซ็นของฉัน” — `hidden` = ไม่มี (ผู้สมัคร / ตั้งลายเซ็นของฉันอยู่แล้ว) */
-  remember: "on" | "off" | "hidden";
+  /**
+   * ช่องติ๊ก “บันทึกเป็นลายเซ็นของฉัน” + ช่องตั้งชื่อ — `hidden` = ไม่มี (ผู้สมัคร / เต็มเพดาน) ·
+   * `always` = บันทึกเสมอ ไม่มีช่องติ๊ก (เพิ่มแบบใหม่จากกล่องลายเซ็นของฉัน)
+   */
+  remember: "on" | "off" | "hidden" | "always";
+  /** ชื่อแบบตั้งต้นในช่องตั้งชื่อ */
+  labelDefault?: string;
   /**
    * ให้เลือกวันเวลาที่ลงนาม (ค่าตั้งต้น = ตอนนี้) · ลิงก์ให้ผู้สมัครเซ็นเองไม่มี —
    * ฝั่งนั้นเซิร์ฟเวอร์ลงเวลาที่รับลายเซ็นจริง
    */
   pickSignedAt?: boolean;
-  /** `signedAt` = วันเวลาที่เลือก (ISO) หรือเวลาที่กดยืนยันถ้าไม่ได้เลือก */
-  onDone: (image: string, remember: boolean, signedAt: string) => void;
+  /** `signedAt` = วันเวลาที่เลือก (ISO) หรือเวลาที่กดยืนยันถ้าไม่ได้เลือก · `label` = ชื่อแบบที่จะบันทึก */
+  onDone: (image: string, remember: boolean, signedAt: string, label: string) => void;
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<"draw" | "upload">("draw");
   const [drawn, setDrawn] = useState(false);
   const [uploaded, setUploaded] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
-  const [remember, setRemember] = useState(rememberMode === "on");
+  const [remember, setRemember] = useState(rememberMode === "on" || rememberMode === "always");
+  const [label, setLabel] = useState(labelDefault);
   /** `null` = ตอนนี้ (อ่านนาฬิกาตอนกดยืนยัน) */
   const [signedAt, setSignedAt] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -575,7 +847,12 @@ export function SignaturePadModal({
       alertError("รูปลายเซ็นใหญ่เกินไป", "ลองใช้รูปที่ครอปมาเฉพาะลายเซ็น");
       return;
     }
-    onDone(image, rememberMode !== "hidden" && remember, resolveSignedAt(signedAt));
+    const saving = rememberMode !== "hidden" && remember;
+    if (saving && !label.trim()) {
+      alertError("ยังไม่ได้ตั้งชื่อลายเซ็น", "ตั้งชื่อให้จำง่าย เช่น ลายเซ็นเต็ม");
+      return;
+    }
+    onDone(image, saving, resolveSignedAt(signedAt), label.trim());
   }
 
   const ready = mode === "draw" ? drawn : Boolean(uploaded);
@@ -590,15 +867,31 @@ export function SignaturePadModal({
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           {rememberMode !== "hidden" ? (
-            <label className="flex cursor-pointer items-center gap-2 text-12-5">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {rememberMode === "always" ? (
+                <span className="text-12-5">ชื่อลายเซ็น</span>
+              ) : (
+                <label className="flex cursor-pointer items-center gap-2 text-12-5">
+                  <input
+                    type="checkbox"
+                    className="checkbox checkbox-sm checkbox-primary"
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                  />
+                  บันทึกเป็นลายเซ็นของฉัน ชื่อ
+                </label>
+              )}
               <input
-                type="checkbox"
-                className="checkbox checkbox-sm checkbox-primary"
-                checked={remember}
-                onChange={(e) => setRemember(e.target.checked)}
+                type="text"
+                value={label}
+                maxLength={MAX_SIGNATURE_LABEL}
+                disabled={!remember}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="เช่น ลายเซ็นเต็ม"
+                aria-label="ชื่อลายเซ็น"
+                className="field-ring w-36 rounded-field border border-line bg-base-100 px-2 py-1 text-12-5 disabled:opacity-50"
               />
-              บันทึกเป็นลายเซ็นของฉัน ใช้ครั้งหน้า
-            </label>
+            </div>
           ) : (
             <span />
           )}

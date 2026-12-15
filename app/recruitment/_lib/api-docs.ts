@@ -52,11 +52,18 @@ export interface ApiGroup {
 /** พาธที่อยู่ในขอบเขตเอกสาร — `check_api_docs.mjs` อ่านรายการนี้ไปเทียบกับ route จริง */
 export const API_DOCS_SCOPE = ["/api/auth/", "/api/api-keys", "/api/recruitment/", "/api/drivers", "/api/uploads"];
 
-export const API_DOCS_VERSION = "5.0.0";
-export const API_DOCS_UPDATED = "2026-12-14";
+export const API_DOCS_VERSION = "6.0.0";
+export const API_DOCS_UPDATED = "2026-12-15";
 
 /** ใหม่สุดอยู่บน · เวอร์ชัน: ต่อท้ายเส้นใหม่/ฟิลด์ใหม่ = minor · เปลี่ยนรูปแบบที่ของเดิมพัง = major */
 export const API_CHANGELOG: { date: string; version: string; changes: string[] }[] = [
+  {
+    date: "2026-12-15",
+    version: "6.0.0",
+    changes: [
+      "**ลายเซ็นของฉันหลายแบบ** — `GET /api/recruitment/my-signature` เพิ่ม `items[]` (`{ id, label, image, createdAt }` แบบหลักบนสุด) + `defaultId` (`image` = รูปแบบหลัก) · `POST` เพิ่มแบบใหม่ (`{ image, label?, default? }` ไม่เกิน 5 แบบ) · `PATCH/DELETE /api/recruitment/my-signature/{id}` เปลี่ยนชื่อ/ตั้งหลัก/ลบรายแบบ · ถอด `PUT` และ `DELETE` แบบทั้งก้อน",
+    ],
+  },
   {
     date: "2026-12-14",
     version: "5.0.0",
@@ -1147,28 +1154,47 @@ export const API_GROUPS: ApiGroup[] = [
         path: "/api/recruitment/my-signature",
         summary: "ลายเซ็นของฉัน (ตาม session)",
         description:
-          "ชื่อ/ตำแหน่งจาก session + ลายเซ็นที่บันทึกไว้ — ใช้ลงช่องเจ้าหน้าที่ (ผู้สัมภาษณ์ · นายจ้าง · พยาน) ในกล่องทำเอกสาร · `image: null` = ยังไม่เคยตั้ง",
+          "ชื่อ/ตำแหน่งจาก session + ลายเซ็นทุกแบบที่บันทึกไว้ (แบบหลักบนสุด) — ใช้ลงช่องเจ้าหน้าที่ (ผู้สัมภาษณ์ · นายจ้าง · พยาน) ในกล่องทำเอกสาร · `items: []` = ยังไม่เคยตั้ง",
         access: "login",
-        response: "{ employeeId, name, position, image: string | null, updatedAt: string | null }",
+        response:
+          "{ employeeId, name, position, items: { id, label, image, createdAt }[], defaultId: string | null, image: string | null, updatedAt: string | null }",
       },
       {
-        method: "PUT",
+        method: "POST",
         path: "/api/recruitment/my-signature",
-        summary: "บันทึก/เปลี่ยนลายเซ็นของฉัน",
-        description: "เจ้าของมาจาก session เสมอ · เอกสารที่เซ็นไปแล้วเก็บสำเนารูปของตัวเอง ไม่เปลี่ยนตาม",
+        summary: "เพิ่มลายเซ็นของฉันแบบใหม่",
+        description: "เจ้าของมาจาก session เสมอ · เก็บได้ไม่เกิน 5 แบบ · แบบแรกเป็นแบบหลักเอง",
         access: "login",
         params: [
           { name: "image", in: "body", type: "string", required: true, desc: "data URL ภาพ (`data:image/png;base64,…`) ไม่เกิน 300,000 ตัวอักษร" },
+          { name: "label", in: "body", type: "string", desc: "ชื่อแบบ ไม่เกิน 40 ตัวอักษร (ว่าง = “ลายเซ็น N”)" },
+          { name: "default", in: "body", type: "boolean", desc: "`true` = ตั้งเป็นแบบหลักด้วย" },
         ],
-        response: "{ employeeId, name, position, image, updatedAt }",
-        errors: [{ status: 400, when: "รูปลายเซ็นไม่ใช่ data URL ภาพ หรือใหญ่เกินไป" }],
+        response: "เหมือน GET",
+        errors: [{ status: 400, when: "รูปลายเซ็นไม่ใช่ data URL ภาพ / ใหญ่เกินไป / ครบ 5 แบบแล้ว" }],
+      },
+      {
+        method: "PATCH",
+        path: "/api/recruitment/my-signature/{id}",
+        summary: "เปลี่ยนชื่อ / ตั้งเป็นแบบหลัก",
+        access: "login",
+        params: [
+          P("id", "รหัสแบบลายเซ็น"),
+          { name: "label", in: "body", type: "string", desc: "ชื่อใหม่ ไม่เกิน 40 ตัวอักษร" },
+          { name: "default", in: "body", type: "boolean", desc: "`true` = ตั้งเป็นแบบหลัก" },
+        ],
+        response: "เหมือน GET",
+        errors: [{ status: 400, when: "ไม่พบแบบนี้ หรือชื่อว่าง" }],
       },
       {
         method: "DELETE",
-        path: "/api/recruitment/my-signature",
-        summary: "ลบลายเซ็นของฉัน",
+        path: "/api/recruitment/my-signature/{id}",
+        summary: "ลบลายเซ็นของฉันแบบเดียว",
+        description: "ลบแบบหลัก แบบถัดไปขึ้นเป็นหลัก · เอกสารที่เซ็นไปแล้วเก็บสำเนารูปของตัวเอง ไม่เปลี่ยนตาม",
         access: "login",
-        response: "{ employeeId, name, position, image: null, updatedAt: null }",
+        params: [P("id", "รหัสแบบลายเซ็น")],
+        response: "เหมือน GET",
+        errors: [{ status: 400, when: "ไม่พบแบบนี้" }],
       },
       {
         method: "GET",
