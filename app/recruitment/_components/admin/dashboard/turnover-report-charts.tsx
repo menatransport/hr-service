@@ -11,6 +11,7 @@ import {
   TR_TENURE_BANDS,
   trNum,
   trPct,
+  trSplit,
   type TrBandRow,
   type TrCategoryBlock,
   type TrCountRow,
@@ -30,7 +31,7 @@ import {
  * · 1.2 → เส้นต่อปี ปีนี้ส้ม ปีก่อนฟ้าไล่อ่อนตามความเก่า
  * · 4.1 · 4.3 · 4.4 → แท่งรวมต่อเดือน (ฟ้าอ่อน) + ส่วนของหมวดที่เลือก (ส้ม) + รายการจัดอันดับให้กดเลือก
  * · 4.2 · 5.1 → ตารางความร้อน (ช่องเข้ม = สัดส่วนสูง) — 5.1 ช่วง ≤ 90 วันเป็นส้ม
- * · 5.2 · 5.3 → แท่งซ้อนสองชั้น ออกภายใน 90 วัน (ส้ม) / อยู่นานกว่า (ฟ้า) + การกระจายตามช่วงอายุงาน
+ * · 5.2 · 5.3 → แท่งซ้อนสามชั้น ไม่เกิน 30 วัน (ส้มเข้ม) / 31-90 วัน (ส้ม) / อยู่นานกว่า (ฟ้า) + การกระจายตามช่วงอายุงาน
  *
  * **โหมดกระชับ (`CompactCtx`, Bew 10 ธ.ค. 2569: แดชบอร์ดหน้าเดียว)** — ช่องใน grid: กราฟเตี้ย 150px · สรุป 2 บรรทัด
  * · การ์ดประเภทรถเป็นช่องเล็กแถวเดียว · ไม่มีชื่อกราฟ (หัวช่องบอกแล้ว) · ไม่มีแผงข้าง (ตัวเลือกย้ายเป็น dropdown) · ไม่มีหมายเหตุใต้กราฟ
@@ -54,6 +55,9 @@ const BLUE_SOFT = shade(BLUE, 30);
 const PICK_COLORS = [ORANGE, "var(--s3)", "var(--s5)", "var(--s4)", "#7c5cd6", "#0e9fb3", "#8a6d3b"];
 /** 5 ช่วงแรกของ `TR_TENURE_BANDS` = ไม่เกิน 90 วัน */
 const EARLY_BANDS = 5;
+/** 4 ช่วงแรก = ไม่เกิน 30 วัน */
+const FIRST_MONTH_BANDS = 4;
+const ORANGE_DEEP = `color-mix(in oklab, ${ORANGE} 68%, black)`;
 
 const pct0 = (v: number) => trPct(v, 0);
 const pct1 = (v: number) => trPct(v, 1);
@@ -481,7 +485,7 @@ export function TypeTrendChart({
           items={[
             { label: "ทุกฟลีท", color: BLUE, line: true },
             ...sels.map((s, j) => ({ label: s.name, color: selColor(j), line: true })),
-            { label: "ประเภทอื่น", color: GHOST, line: true, thin: true },
+            ...(sels.length < types.length ? [{ label: "ประเภทอื่น", color: GHOST, line: true, thin: true }] : []),
           ]}
         />
       }
@@ -848,20 +852,17 @@ function FocusBars({
   );
 }
 
-const SCOPES = [
+/** กลุ่มรถของ 4.1 · 5.2 · 5.3 — ลาดกระบัง (`mixerOnly`) = Mixer L / Mixer S */
+type Fleet = "all" | "mixer" | "other";
+const fleetOptions = ([first, second]: [string, string]): { value: Fleet; label: string }[] => [
   { value: "all", label: "ทั้งหมด" },
-  { value: "mixer", label: "Mixer" },
-  { value: "other", label: "Trailer / อื่น" },
-] as const;
-type Scope = (typeof SCOPES)[number]["value"];
-const SCOPE_TEXT: Record<Scope, string> = {
-  all: "ทั้งหมด",
-  mixer: "กลุ่ม Mixer",
-  other: "กลุ่ม Trailer / อื่น",
-};
+  { value: "mixer", label: first },
+  { value: "other", label: second },
+];
 
-export function CategoryMonthlyChart({ blocks, closed }: { blocks: [TrCategoryBlock, TrCategoryBlock]; closed: number }) {
-  const [scope, setScope] = useState<Scope>("all");
+export function CategoryMonthlyChart({ blocks, closed, mixerOnly }: { blocks: [TrCategoryBlock, TrCategoryBlock]; closed: number; mixerOnly: boolean }) {
+  const [scope, setScope] = useState<Fleet>("all");
+  const options = fleetOptions(mixerOnly ? trSplit(true) : ["Mixer", "Trailer / อื่น"]);
   const [mixer, other] = blocks;
   const rows =
     scope === "mixer"
@@ -880,8 +881,8 @@ export function CategoryMonthlyChart({ blocks, closed }: { blocks: [TrCategoryBl
       closed={closed}
       title="ผู้ลาออกรายเดือน — หมวดสาเหตุที่เลือกเทียบกับทั้งหมด"
       sideTitle="หมวดสาเหตุ สะสมทั้งปี"
-      scopeLabel={SCOPE_TEXT[scope]}
-      toolbar={<DashToggle label="กลุ่มรถ" value={scope} options={[...SCOPES]} onChange={setScope} />}
+      scopeLabel={scope === "all" ? "ทั้งหมด" : `กลุ่ม ${options.find((o) => o.value === scope)!.label}`}
+      toolbar={<DashToggle label="กลุ่มรถ" value={scope} options={options} onChange={setScope} />}
     />
   );
 }
@@ -1128,28 +1129,28 @@ export function BandShareChart({ rows }: { rows: TrBandRow[] }) {
 
 /* ================================================================== 5.2 · 5.3 */
 
-const FLEETS = [
-  { value: "all", label: "ทั้งหมด" },
-  { value: "mixer", label: "Mixer" },
-  { value: "other", label: "Trailer" },
+/** ชั้นของแท่ง ล่าง → บน (ช่วง `TR_TENURE_BANDS` ตั้งแต่ from ถึงก่อน to) */
+const TENURE_STACK = [
+  { key: "d30", label: "ไม่เกิน 30 วัน", color: ORANGE_DEEP, from: 0, to: FIRST_MONTH_BANDS },
+  { key: "d90", label: "31-90 วัน", color: ORANGE, from: FIRST_MONTH_BANDS, to: EARLY_BANDS },
+  { key: "late", label: "3 เดือนขึ้นไป", color: BLUE, from: EARLY_BANDS, to: TR_TENURE_BANDS.length },
 ] as const;
-type Fleet = (typeof FLEETS)[number]["value"];
 
-/** ออกภายใน 90 วัน (ส้ม) / อยู่นานกว่า (ฟ้า) ต่อเดือน + การกระจายตามช่วงอายุงาน */
-export function TenureMonthlyChart({ data, closed }: { data: TrTenureMonthly; closed: number }) {
+/** ไม่เกิน 30 วัน (ส้มเข้ม) / 31-90 วัน (ส้ม) / อยู่นานกว่า (ฟ้า) ต่อเดือน + การกระจายตามช่วงอายุงาน */
+export function TenureMonthlyChart({ data, closed, mixerOnly }: { data: TrTenureMonthly; closed: number; mixerOnly: boolean }) {
   const [fleet, setFleet] = useState<Fleet>("all");
   const h = useChartH();
   const pick = (r: TrTenureMonthly["rows"][number], m: number) => (fleet === "mixer" ? r.mixer[m] : fleet === "other" ? r.other[m] : r.mixer[m] + r.other[m]);
   const chart = TR_MONTHS.slice(0, closed + 1).map((name, m) => {
-    const early = sum(data.rows.slice(0, EARLY_BANDS).map((r) => pick(r, m)));
-    const late = sum(data.rows.slice(EARLY_BANDS).map((r) => pick(r, m)));
-    return { name, early, late, total: early + late };
+    const [d30, d90, late] = TENURE_STACK.map((s) => sum(data.rows.slice(s.from, s.to).map((r) => pick(r, m))));
+    return { name, d30, d90, late, total: d30 + d90 + late };
   });
   const totals = data.rows.map((r) => sum(TR_MONTHS.map((_, m) => pick(r, m))));
   const all = sum(totals);
+  const first = sum(totals.slice(0, FIRST_MONTH_BANDS));
   const early = sum(totals.slice(0, EARLY_BANDS));
   const peak = totals.indexOf(Math.max(...totals));
-  const toolbar = <DashToggle label="กลุ่มรถ" value={fleet} options={[...FLEETS]} onChange={setFleet} />;
+  const toolbar = <DashToggle label="กลุ่มรถ" value={fleet} options={fleetOptions(trSplit(mixerOnly))} onChange={setFleet} />;
 
   if (!all) return <Panel title="ผู้ลาออกรายเดือน แยกอายุงานตอนออก" toolbar={toolbar} main={<Empty>ยังไม่มีผู้ลาออกในกลุ่มนี้</Empty>} />;
 
@@ -1157,20 +1158,14 @@ export function TenureMonthlyChart({ data, closed }: { data: TrTenureMonthly; cl
     <Panel
       insight={
         <>
-          ออกภายใน 90 วันแรก <B tone="orange">{`${trNum(early)} คน (${pct0(early / all)})`}</B> จาก {trNum(all)} คน · ช่วงที่ออกมากสุด{" "}
+          ออกภายใน 30 วัน <B tone="orange">{`${trNum(first)} คน (${pct0(first / all)})`}</B> · ภายใน 90 วัน{" "}
+          <B tone="orange">{`${trNum(early)} คน (${pct0(early / all)})`}</B> จาก {trNum(all)} คน · มากสุด{" "}
           <B>{`${TR_TENURE_BANDS[peak]} (${trNum(totals[peak])} คน)`}</B>
         </>
       }
       title="ผู้ลาออกรายเดือน แยกอายุงานตอนออก"
       toolbar={toolbar}
-      legend={
-        <Key
-          items={[
-            { label: "ออกภายใน 90 วัน", color: ORANGE },
-            { label: "อยู่ 3 เดือนขึ้นไป", color: BLUE },
-          ]}
-        />
-      }
+      legend={<Key items={TENURE_STACK.map(({ label, color }) => ({ label, color }))} />}
       main={
         <ChartFrame height={h}>
           <BarChart data={chart} margin={{ top: 22, right: 4, bottom: 0, left: -18 }}>
@@ -1182,30 +1177,23 @@ export function TenureMonthlyChart({ data, closed }: { data: TrTenureMonthly; cl
               content={(p: TipProps) => {
                 if (!p.active) return null;
                 const r = rowOf(p);
-                const e = Number(r.early);
+                const d30 = Number(r.d30);
+                const d90 = d30 + Number(r.d90);
                 const t = Number(r.total);
                 return (
                   <Tip
                     title={String(p.label ?? "")}
-                    rows={[
-                      {
-                        label: "ออกภายใน 90 วัน",
-                        value: `${trNum(e)} คน`,
-                        color: ORANGE,
-                      },
-                      {
-                        label: "อยู่ 3 เดือนขึ้นไป",
-                        value: `${trNum(Number(r.late))} คน`,
-                        color: BLUE,
-                      },
-                    ]}
-                    foot={`รวม ${trNum(t)} คน${t ? ` · ออกเร็ว ${pct0(e / t)}` : ""}`}
+                    rows={TENURE_STACK.map((x) => ({ label: x.label, value: `${trNum(Number(r[x.key]))} คน`, color: x.color }))}
+                    foot={`รวม ${trNum(t)} คน${t ? ` · ≤ 30 วัน ${pct0(d30 / t)} · ≤ 90 วัน ${pct0(d90 / t)}` : ""}`}
                   />
                 );
               }}
             />
-            <Bar dataKey="early" stackId="t" fill={ORANGE} maxBarSize={40} isAnimationActive={false}>
-              <LabelList dataKey="early" content={InLabel} />
+            <Bar dataKey="d30" stackId="t" fill={ORANGE_DEEP} maxBarSize={40} isAnimationActive={false}>
+              <LabelList dataKey="d30" content={InLabel} />
+            </Bar>
+            <Bar dataKey="d90" stackId="t" fill={ORANGE} maxBarSize={40} isAnimationActive={false}>
+              <LabelList dataKey="d90" content={InLabel} />
             </Bar>
             <Bar dataKey="late" stackId="t" fill={BLUE} maxBarSize={40} radius={[5, 5, 0, 0]} isAnimationActive={false}>
               <LabelList dataKey="late" content={InLabel} />
@@ -1221,7 +1209,7 @@ export function TenureMonthlyChart({ data, closed }: { data: TrTenureMonthly; cl
             name: b,
             value: totals[i],
             label: totals[i] ? `${trNum(totals[i])} · ${pct0(totals[i] / all)}` : "-",
-            color: i < EARLY_BANDS ? ORANGE : BLUE,
+            color: i < FIRST_MONTH_BANDS ? ORANGE_DEEP : i < EARLY_BANDS ? ORANGE : BLUE,
             badge: i === peak ? "สูงสุด" : undefined,
           }))}
         />

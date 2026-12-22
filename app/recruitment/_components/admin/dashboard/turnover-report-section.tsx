@@ -13,9 +13,11 @@ import {
   TR_MONTHS,
   TR_TENURE_BANDS,
   buildTurnoverReport,
+  TR_MIXER_TYPES,
   trDefaultYear,
   trNum,
   trPct,
+  trSplit,
   trYearOptions,
   type TrBandRow,
   type TrCategoryBlock,
@@ -155,6 +157,9 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
     window.history.replaceState(window.history.state, "", url);
   };
 
+  /** ลาดกระบังอย่างเดียว = งานโม่ — ทุกกราฟ/ตาราง/ตัวกรองประเภทรถเหลือ Mixer L · Mixer S (Bew 22 ธ.ค. 2569) */
+  const mixerOnly = sites.length === 1 && sites[0] === "latkrabang";
+
   /* ไล่ชั้น สาขา → ประเภทรถ → ลูกค้า · ตัวเลือกที่หลุดชั้นบนถูกตัดทิ้ง · hint = คนในฐานวันนี้ · ลาออกปีนี้ */
   const f = useMemo(() => {
     const pick = (sel: readonly string[], v: string) => sel.length === 0 || sel.includes(v);
@@ -166,7 +171,7 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
       return `${trNum(now)} คน · ออก ${trNum(out)}`;
     };
     const inReport = drivers.filter((d) => d.group !== "อื่น ๆ");
-    const siteRows = inReport.filter((d) => pick(sites, d.site));
+    const siteRows = inReport.filter((d) => pick(sites, d.site) && (!mixerOnly || TR_MIXER_TYPES.includes(d.group)));
     const groupOpts = REPORT_GROUPS.filter((g) => siteRows.some((d) => d.group === g));
     const g = groups.filter((x) => (groupOpts as readonly string[]).includes(x));
     const groupRows = siteRows.filter((d) => pick(g, d.group));
@@ -180,19 +185,19 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
       groupOptions: groupOpts.map((x) => ({ value: x, label: GROUP_LABEL[x] ?? x, hint: hint(siteRows.filter((d) => d.group === x)) })),
       customerOptions: custOpts.map((x) => ({ value: x, label: x, hint: hint(groupRows.filter((d) => d.customer === x)) })),
     };
-  }, [drivers, today, year, sites, groups, customers]);
+  }, [drivers, today, year, sites, groups, customers, mixerOnly]);
   const activeCount = [sites, f.groups, f.customers].filter((x) => x.length).length;
   /** การ์ดประเภทรถเลือกไว้ตามสาขา (Bew 11 ธ.ค. 2569) — ลาดกระบัง = Mixer L/S · สระบุรี+บางปะกง = ที่เหลือ · ไม่เลือก/ทั้งสองสาขา = ทุกฟลีท */
-  const fleet = sites.length === 1 ? (sites[0] === "latkrabang" ? "mixer" : "other") : undefined;
+  const fleet = sites.length === 1 ? (mixerOnly ? "mixer" : "other") : undefined;
   /* ไม่กรอง + ปีเดียวกับเซิร์ฟเวอร์ = ใช้รายงานที่มากับหน้า · เปลี่ยนปี = คิดใหม่ (มีปีก่อนจากไฟล์) · กรอง = คิดใหม่ ไม่มีปีจากไฟล์ */
   const report = useMemo(
     () =>
       activeCount
-        ? buildTurnoverReport(f.rows, today, { yearly: [] }, board.categories, year)
+        ? buildTurnoverReport(f.rows, today, { yearly: [] }, board.categories, year, true, mixerOnly)
         : year === board.report.year
           ? board.report
           : buildTurnoverReport(drivers, today, file, board.categories, year),
-    [activeCount, f.rows, drivers, today, file, year, board.categories, board.report],
+    [activeCount, mixerOnly, f.rows, drivers, today, file, year, board.categories, board.report],
   );
   const past = year < Number(today.slice(0, 4));
   const clearAll = () => {
@@ -348,7 +353,7 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
             <CategoryMonthly
               blocks={[report.categories.mixer, report.categories.other]}
               months={monthHead}
-              chart={<CategoryMonthlyChart blocks={[report.categories.mixer, report.categories.other]} closed={report.closed} />}
+              chart={<CategoryMonthlyChart blocks={[report.categories.mixer, report.categories.other]} closed={report.closed} mixerOnly={mixerOnly} />}
             />
             <CategoryByType report={report} />
             <ExitCountTable
@@ -376,7 +381,7 @@ export function TurnoverReportSection({ board }: { board: ToBoard }) {
               blocks={[["", report.tenureByType]]}
               chart={<BandShareChart rows={report.tenureByType} />}
             />
-            <TenureTile report={report} months={monthHead} />
+            <TenureTile report={report} months={monthHead} mixerOnly={mixerOnly} />
           </div>
         </div>
       </CompactCtx.Provider>
@@ -1067,7 +1072,7 @@ const WHO = [
 ] as const;
 
 /** 5.2 All | 5.3 Newbie — ช่องเดียว สลับที่หัวช่อง (ใช้ได้ทั้งกราฟและตาราง) */
-function TenureTile({ report, months }: { report: TrReport; months: string[] }) {
+function TenureTile({ report, months, mixerOnly }: { report: TrReport; months: string[]; mixerOnly: boolean }) {
   const [who, setWho] = useState<(typeof WHO)[number]["value"]>("all");
   const data = report.tenureMonthly[who];
   return (
@@ -1076,8 +1081,9 @@ function TenureTile({ report, months }: { report: TrReport; months: string[] }) 
       title={`อายุงานผู้ลาออก รายเดือน${who === "newbie" ? " [Newbie]" : ""}`}
       data={data}
       months={months}
+      mixerOnly={mixerOnly}
       extra={<Seg label="กลุ่มผู้ลาออก" value={who} options={WHO} onChange={setWho} onDark />}
-      chart={<TenureMonthlyChart key={who} data={data} closed={report.closed} />}
+      chart={<TenureMonthlyChart key={who} data={data} closed={report.closed} mixerOnly={mixerOnly} />}
     />
   );
 }
@@ -1087,6 +1093,7 @@ function TenureMonthlyTable({
   title,
   data,
   months,
+  mixerOnly,
   chart,
   extra,
 }: {
@@ -1094,10 +1101,12 @@ function TenureMonthlyTable({
   title: string;
   data: TrTenureMonthly;
   months: string[];
+  mixerOnly: boolean;
   chart?: ReactNode;
   extra?: ReactNode;
 }) {
   const sum = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
+  const [first, second] = trSplit(mixerOnly);
   const totals = {
     mixer: months.map((_, i) => sum(data.rows.map((r) => r.mixer[i]))),
     other: months.map((_, i) => sum(data.rows.map((r) => r.other[i]))),
@@ -1108,13 +1117,13 @@ function TenureMonthlyTable({
       no={no}
       title={title}
       tone="blue"
-      monthsLabel="จำนวนคน ต่อเดือน · Mixer / Trailer (รวม Feedmill · Coldchain)"
+      monthsLabel={`จำนวนคน ต่อเดือน · ${first} / ${second}${mixerOnly ? "" : " (รวม Feedmill · Coldchain)"}`}
       chart={chart}
       extra={extra}
       info={
         <Explain
           what="จำนวนคนลาออกแต่ละเดือน แยกตามอายุงานตอนออก (นับเป็นคน ไม่ใช่ %)"
-          note="All = ผู้ลาออกทั้งหมด · Newbie = เฉพาะคนที่เริ่มงานในปีนี้ · Trailer รวม Feedmill และ Coldchain"
+          note={`All = ผู้ลาออกทั้งหมด · Newbie = เฉพาะคนที่เริ่มงานในปีนี้${mixerOnly ? "" : " · Trailer รวม Feedmill และ Coldchain"}`}
         />
       }
     >
@@ -1138,8 +1147,8 @@ function TenureMonthlyTable({
         <tr>
           {[...months, "รวม"].map((m) => (
             <Fragment key={m}>
-              <H tone="blue">Mixer</H>
-              <H tone="blue">Trailer</H>
+              <H tone="blue">{first}</H>
+              <H tone="blue">{second}</H>
             </Fragment>
           ))}
         </tr>
@@ -1174,7 +1183,7 @@ function TenureMonthlyTable({
           <N strong>{v(sum(totals.other))}</N>
         </Row>
         <Row total>
-          <Name total>รวม (Mixer + Trailer)</Name>
+          <Name total>{`รวม (${first} + ${second})`}</Name>
           <N strong>{trNum(data.total)}</N>
           <N> </N>
           {months.map((_, i) => (

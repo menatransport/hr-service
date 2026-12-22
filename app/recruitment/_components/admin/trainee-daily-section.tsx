@@ -90,6 +90,7 @@ export function TraineeDailySection({
   onAlerts,
   toolbarSlot,
   filters,
+  siteLabel,
   onDaySaved,
   onExit,
 }: {
@@ -103,6 +104,8 @@ export function TraineeDailySection({
   toolbarSlot?: HTMLElement | null;
   /** ตัวกรองเพิ่มต่อจากแท็บสาขา — ดู `filters` ของ `TraineeMatrix` */
   filters?: React.ReactNode;
+  /** สาขาของหน้าแม่ — ดู `siteLabel` ของ `TraineeMatrix` */
+  siteLabel?: string;
   people: TraineePerson[];
   /** จำนวนคนที่วันนี้ขึ้นหัวข้อ Issue — ให้แท็บข้างบนขึ้นป้าย */
   onAlerts?: (count: number) => void;
@@ -295,6 +298,7 @@ export function TraineeDailySection({
           evals={evals}
           toolbarSlot={toolbarSlot}
           filters={filters}
+          siteLabel={siteLabel}
           onDaySaved={onDaySaved}
           onExit={onExit}
         />

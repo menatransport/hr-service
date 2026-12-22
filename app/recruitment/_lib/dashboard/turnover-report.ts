@@ -167,6 +167,10 @@ const TYPE_LABEL: Record<ToGroup, string> = {
 };
 /** ลำดับกลุ่มทุกตาราง (Bew 10 ธ.ค. 2569 ตามไฟล์) — Mixer L · Mixer S · Trailer TDM · Trailer ปูนผง · Feedmill · Coldchain */
 const TYPE_ORDER = ["Mixer L", "Mixer S", "Trailer TDM", "Trailer ปูนผง", "Feedmill", "Coldchain"];
+/** สาขาลาดกระบัง = งานโม่อย่างเดียว (Bew 22 ธ.ค. 2569) */
+export const TR_MIXER_TYPES = ["Mixer L", "Mixer S"];
+/** ชื่อสองกลุ่ม `mixer` / `other` ของ 4.1 · 5.2 · 5.3 — `mixerOnly` = แยก Mixer L / Mixer S แทน Mixer / Trailer */
+export const trSplit = (mixerOnly: boolean): [string, string] => (mixerOnly ? ["Mixer L", "Mixer S"] : ["Mixer", "Trailer"]);
 const isMixer = (d: TrDriver) => d.group === "Mixer L" || d.group === "Mixer S";
 
 const typeOf = (d: TrDriver) => TYPE_LABEL[d.group];
@@ -201,6 +205,7 @@ const perHead = (a: number, hc: number): Num => (hc >= 1 ? a / hc : null);
 /**
  * `categories` = หมวดสาเหตุจาก Reason Code Master (อักษรนำของรหัส)
  * · `year` = ปี ค.ศ. ที่ดู (ค่าตั้งต้น = ปีของ `todayISO`) · ปีก่อนหน้า = ปิดครบ 12 เดือน นับถึง 31 ธ.ค.
+ * · `mixerOnly` = สาขาลาดกระบัง: ทุกตารางมีแค่ Mixer L · Mixer S และคู่ `mixer`/`other` = Mixer L/Mixer S (`drivers` ต้องเหลือแต่งานโม่)
  * · `history` = เติมปีก่อน ๆ ของระบบลง `yearly` (ภายในเรียกตัวเองด้วย `false`)
  */
 export function buildTurnoverReport(
@@ -210,7 +215,10 @@ export function buildTurnoverReport(
   categories: readonly { prefix: string; label: string }[],
   year = Number(todayISO.slice(0, 4)),
   history = true,
+  mixerOnly = false,
 ): TrReport {
+  const typeOrder = mixerOnly ? TR_MIXER_TYPES : TYPE_ORDER;
+  const inFirst = mixerOnly ? (d: TrDriver) => d.group === "Mixer L" : isMixer;
   const CATEGORY_LABELS = new Map(categories.map((c) => [c.prefix, c.label]));
   const past = year < Number(todayISO.slice(0, 4));
   /** วันที่นับถึง — ปีนี้ = วันนี้ · ปีก่อน = 31 ธ.ค. ปีนั้น */
@@ -272,7 +280,7 @@ export function buildTurnoverReport(
   /** แถวละประเภทรถตาม `TYPE_ORDER` + แถวรวม (กลุ่ม “อื่น ๆ” ไม่อยู่ในรายงาน) */
   function grouped<T>(ds: readonly TrDriver[], make: (name: string, ds: TrDriver[]) => T) {
     const scoped = ds.filter((d) => d.group !== "อื่น ๆ");
-    return [...TYPE_ORDER.map((k) => make(k, scoped.filter((d) => typeOf(d) === k))), make("รวม", scoped)];
+    return [...typeOrder.map((k) => make(k, scoped.filter((d) => typeOf(d) === k))), make("รวม", scoped)];
   }
 
   const newJoiners = drivers.filter((d) => d.startDateISO >= yearStart && d.startDateISO <= asOf);
@@ -333,7 +341,7 @@ export function buildTurnoverReport(
       if (t == null) continue;
       const r = rows[bandIndex(t)];
       const m = Number(d.exit!.dateISO.slice(5, 7)) - 1;
-      (isMixer(d) ? r.mixer : r.other)[m]++;
+      (inFirst(d) ? r.mixer : r.other)[m]++;
       r.total++;
       n++;
     }
@@ -377,8 +385,8 @@ export function buildTurnoverReport(
     existing: existingRows,
     yearly,
     categories: {
-      mixer: category("Mixer L - Mixer S", leavers.filter(isMixer), CATEGORY_LABELS),
-      other: category("Trailer TDM - Trailer ปูนผง - Feedmill - Coldchain", leavers.filter((d) => !isMixer(d) && d.group !== "อื่น ๆ"), CATEGORY_LABELS),
+      mixer: category(mixerOnly ? "Mixer L" : "Mixer L - Mixer S", leavers.filter(inFirst), CATEGORY_LABELS),
+      other: category(mixerOnly ? "Mixer S" : "Trailer TDM - Trailer ปูนผง - Feedmill - Coldchain", leavers.filter((d) => !inFirst(d) && d.group !== "อื่น ๆ"), CATEGORY_LABELS),
       labels: [...CATEGORY_LABELS.entries()].map(([key, label]) => ({ key, label })),
     },
     categoryByType: grouped(leavers, (name, ds) => ({

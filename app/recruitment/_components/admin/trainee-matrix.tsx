@@ -104,6 +104,7 @@ export function TraineeMatrix({
   onMonth,
   actions,
   filters,
+  siteLabel,
   toolbarSlot,
   onDaySaved,
   onExit,
@@ -128,6 +129,8 @@ export function TraineeMatrix({
   actions?: React.ReactNode;
   /** ตัวกรองเพิ่มต่อจากแท็บสาขา — เช่น ทั้งหมด | Mixer L | Mixer S ของหน้าผู้สมัคร */
   filters?: React.ReactNode;
+  /** หน้าแม่แยกสาขาด้วยแท็บบนสุดแล้ว (หน้าผู้สมัคร) = ชื่อสาขานั้น — ไม่มีตัวกรองสาขาซ้ำในตาราง (Bew 22 ธ.ค. 2569) */
+  siteLabel?: string;
   /** ฝังในหน้าอื่น = โหลดเดือนใหม่เอง แทนการเปลี่ยน `?m=` ของ URL */
   onMonth?: (month: string) => Promise<void>;
   /** รายชื่อรถให้เลือกตอนผูกทะเบียนรถ — ว่าง = อ่านทะเบียนรถไม่สำเร็จตอนโหลดหน้า */
@@ -283,17 +286,19 @@ export function TraineeMatrix({
         className={`w-full lg:flex-1 ${slotted ? "lg:max-w-64" : "lg:max-w-80"}`}
       />
 
-      <SegmentedControl
-        label="เลือกสาขา"
-        value={site}
-        onChange={setSite}
-        options={[
-          "all" as const,
-          ...DRIVER_SITES.map((s) => s.key),
-          ...(hasOtherSite ? (["other"] as const) : []),
-        ].map((value) => ({ value, label: siteFilterLabel(value) }))}
-        className="w-full sm:w-auto sm:self-start lg:self-auto"
-      />
+      {siteLabel ? null : (
+        <SegmentedControl
+          label="เลือกสาขา"
+          value={site}
+          onChange={setSite}
+          options={[
+            "all" as const,
+            ...DRIVER_SITES.map((s) => s.key),
+            ...(hasOtherSite ? (["other"] as const) : []),
+          ].map((value) => ({ value, label: siteFilterLabel(value) }))}
+          className="w-full sm:w-auto sm:self-start lg:self-auto"
+        />
+      )}
       {filters}
 
       {/* RC Alert + Excel ชิดขวา · ในแถบของหน้าผู้สมัครจะอยู่ก่อนปุ่มสลับมุมมองที่ท้ายแถว */}
@@ -333,7 +338,7 @@ export function TraineeMatrix({
               สถานะฝึกงานรายวัน · {THAI_MONTHS_FULL[monthNo - 1]} {year + 543}
             </h3>
             <p role="status" aria-live="polite" className="text-12-5 text-mut tabular-nums">
-              {siteFilterLabel(site)} ·{" "}
+              {siteLabel ?? siteFilterLabel(site)} ·{" "}
               {filtering ? (
                 <>
                   พบ <span className="font-semibold text-primary">{rows.length}</span> จาก{" "}

@@ -1165,7 +1165,7 @@ export function CandidatesView({
     return [sorted, counts] as const;
   }, [enriched, columns, filters, sort, needle, rqByApplication, mixer, monthFilter]);
 
-  /* ทั้งหมด | Mixer L | Mixer S — แท็บตาราง: ต่อจากช่องค้นหา · แท็บสถานะฝึกงาน: ต่อจากแท็บสาขา (Bew 16 พ.ย. 2569) */
+  /* ทั้งหมด | Mixer L | Mixer S — แท็บตาราง: ต่อจากช่องค้นหา · แท็บสถานะฝึกงาน: ในแถบเครื่องมือเดียวกัน (Bew 16 พ.ย. 2569) */
   const mixerTabs = showMixer ? (
     <MixerTabs value={mixerPick} counts={mixerCount} onChange={setMixerPick} className="w-full sm:w-auto" />
   ) : null;
@@ -1501,6 +1501,7 @@ export function CandidatesView({
             onAlerts={onDailyAlerts}
             toolbarSlot={dailyToolbar}
             filters={mixerTabs}
+            siteLabel={site ? recruitSiteLabel(site) : undefined}
             onDaySaved={onDaySaved}
             onExit={onDayExit}
           />
