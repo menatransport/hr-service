@@ -37,6 +37,7 @@ const STEP_LABEL: Record<number, string> = {
   12: "แย็กโม่",
   13: "รถรอขาย",
   14: "รถที่ชะลอการซ่อม",
+  15: "รถซ่อมเสร็จสิ้น",
   16: "อื่นๆ",
 };
 const DONE_STEP = 15;
@@ -63,9 +64,10 @@ interface TimelineEvent {
   created_at?: string | null;
 }
 interface TimelineJob {
+  opened_at?: string | null;
   closed_at?: string | null;
   expected_done_at?: string | null;
-  segments?: { events?: TimelineEvent[] }[];
+  segments?: { vendor_name?: string | null; events?: TimelineEvent[] }[];
 }
 
 /** วันที่ตามปฏิทินไทย — ISO ที่เก็บเป็น UTC แปลงตรง ๆ จะเพี้ยนไปหนึ่งวันช่วงหลัง 17:00 */
@@ -238,6 +240,34 @@ export async function getRepairBoardSyncedAt(): Promise<string | null> {
   }
 }
 
+/** ความเคลื่อนไหวหนึ่งรายการบนบอร์ดซ่อม Mena-next */
+export interface RepairEvent {
+  /** เวลาไทย `YYYY-MM-DDTHH:mm` — ไม่มี timezone ต่อท้าย แสดงตรง ๆ ห้ามแปลงอีก */
+  at: string;
+  label: string;
+  note: string;
+  by: string;
+  garage: string;
+}
+
+/** timeline ของใบซ่อมล่าสุด ใหม่ → เก่า ปิดท้ายด้วยตอนแจ้งซ่อม */
+function repairEvents(job: TimelineJob | undefined): RepairEvent[] {
+  if (!job) return [];
+  const wall = (v: unknown) => (latestIso(null, v) ?? "").slice(0, 16);
+  const events = (job.segments ?? []).flatMap((seg) =>
+    (seg.events ?? []).map((ev) => ({
+      at: wall(ev.created_at),
+      label: STEP_LABEL[ev.to_step_id ?? 0] ?? "อัปเดตงานซ่อม",
+      note: (ev.note ?? "").trim(),
+      by: (ev.action_by ?? "").trim(),
+      garage: (seg.vendor_name ?? "").trim(),
+    })),
+  );
+  return [...events, { at: wall(job.opened_at), label: "แจ้งซ่อม", note: "", by: "", garage: "" }]
+    .filter((e) => e.at)
+    .sort((a, b) => b.at.localeCompare(a.at));
+}
+
 export interface RepairDetail extends RepairStatus {
   /** อู่/ช่างที่รับงาน เช่น “ซ่อมร้านนอก” */
   garage: string;
@@ -247,20 +277,36 @@ export interface RepairDetail extends RepairStatus {
 
 /**
  * สถานะซ่อมของรถ**คันเดียว** แบบละเอียด (อาการ + อู่) — ใช้ใน dialog รายละเอียดรถ
- * `null` = รถปกติ (ไม่อยู่บนบอร์ด / งานปิดแล้ว) · อ่านไม่ได้ก็ `null` เหมือน `getRepairStatuses()`
+ * `repair: null` = รถปกติ (ไม่อยู่บนบอร์ด / งานปิดแล้ว) · อ่านไม่ได้ก็ `null` เหมือน `getRepairStatuses()`
+ * · `reason` = ทำไมถึงตัดสินแบบนั้น เมื่อสองระบบไม่ตรงกัน · `events` มีแม้งานเสร็จแล้ว
  */
-export async function getRepairDetail(plate: string): Promise<RepairDetail | null> {
+export async function getRepairDetail(plate: string): Promise<{
+  repair: RepairDetail | null;
+  reason: string;
+  mrCode: string;
+  events: RepairEvent[];
+}> {
   const key = plate.trim();
-  if (!key) return null;
-  const [{ detail, done }, stops] = await Promise.all([readRepairDetail(key), getFleetStops()]);
-  if (!stops) return detail;
+  if (!key) return { repair: null, reason: "", mrCode: "", events: [] };
+  const [{ detail, done, mrCode, events }, stops] = await Promise.all([readRepairDetail(key), getFleetStops()]);
+  if (!stops) return { repair: detail, reason: "อ่าน ATMS ไม่ได้ ใช้ข้อมูล Mena-next อย่างเดียว", mrCode, events };
   const stop = stops.get(key);
-  if (!stop || !isStillStopped(stop, done)) return null;
-  return detail ?? { ...fromStop(stop), garage: "", problems: [] };
+  if (!stop)
+    return { repair: null, reason: detail ? "ATMS ไม่ได้หยุดวิ่งแล้ว แต่งานใน Mena-next ยังไม่ปิด" : "", mrCode, events };
+  if (!isStillStopped(stop, done))
+    return { repair: null, reason: "Mena-next ซ่อมเสร็จแล้ว ATMS ยังไม่เปลี่ยนสถานะ", mrCode, events };
+  return {
+    repair: detail ?? { ...fromStop(stop), garage: "", problems: [] },
+    reason: detail ? "" : done ? "ATMS เข้าซ่อมรอบใหม่ หลังงานเดิมใน Mena-next เสร็จ" : "ATMS แจ้งหยุดวิ่ง แต่ไม่มีงานบนบอร์ด Mena-next",
+    mrCode,
+    events,
+  };
 }
 
-async function readRepairDetail(key: string): Promise<{ detail: RepairDetail | null; done: string }> {
-  const none = { detail: null, done: "" };
+async function readRepairDetail(
+  key: string,
+): Promise<{ detail: RepairDetail | null; done: string; mrCode: string; events: RepairEvent[] }> {
+  const none = { detail: null, done: "", mrCode: "", events: [] };
   try {
     const board = await (await etlCol<{ plate?: string; mr_id?: number; mr_code?: string }>("repairBoard")).findOne(
       { plate: key },
@@ -285,8 +331,10 @@ async function readRepairDetail(key: string): Promise<{ detail: RepairDetail | n
 
     const job = mr.timeline_job?.jobs?.at(-1);
     const done = doneOn(job);
-    const status = statusOf(job, mr.estimate_finish_at, mr.code ?? board.mr_code ?? "");
-    if (!status) return { detail: null, done };
+    const mrCode = mr.code ?? board.mr_code ?? "";
+    const events = repairEvents(job);
+    const status = statusOf(job, mr.estimate_finish_at, mrCode);
+    if (!status) return { detail: null, done, mrCode, events };
     const detail: RepairDetail = {
       ...status,
       garage: (mr.mechanic_name ?? "").trim(),
@@ -296,7 +344,7 @@ async function readRepairDetail(key: string): Promise<{ detail: RepairDetail | n
         .map((line) => line.replace(/^\s*[-•*]\s*/, "").trim())
         .filter(Boolean),
     };
-    return { detail, done };
+    return { detail, done, mrCode, events };
   } catch {
     return none;
   }

@@ -65,7 +65,7 @@ import {
   waitingDays,
   type Requisition,
 } from "@/app/recruitment/_lib/requisitions/types";
-import { VehicleStatusCell } from "@/app/recruitment/_components/admin/repair-badge";
+import { VehicleStatusButton } from "@/app/recruitment/_components/admin/vehicle-detail-dialog";
 import { RequisitionForm } from "@/app/recruitment/_components/admin/requisition-form";
 import { RequisitionCancelModal } from "@/app/recruitment/_components/admin/requisition-cancel";
 import { OnboardingDialog } from "@/app/recruitment/_components/admin/onboarding-dialog";
@@ -1356,13 +1356,13 @@ function Cell({ column, row, onOpen }: { column: Col; row: Row; onOpen: () => vo
               <span className="ml-1.5 font-mono text-11 text-mut">{row.vehicle.code}</span>
             ) : null}
           </span>
-          <VehicleStatusCell repair={row.repair} />
+          <VehicleStatusButton vehicle={row.vehicle} repair={row.repair} />
         </span>
       ) : (
         <span className="text-mut">ยังไม่มีรถ</span>
       );
     case "repair":
-      return row.vehicle ? <VehicleStatusCell repair={row.repair} /> : <span className="text-mut">{DASH}</span>;
+      return row.vehicle ? <VehicleStatusButton vehicle={row.vehicle} repair={row.repair} /> : <span className="text-mut">{DASH}</span>;
     case "appStatus":
       return row.app ? (
         <span className={`rounded-full px-2 py-0.5 text-12 font-medium ${APPLICANT_TONE[row.app.status]}`}>{text}</span>

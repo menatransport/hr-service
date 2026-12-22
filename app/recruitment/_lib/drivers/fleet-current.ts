@@ -11,6 +11,8 @@
 
 const DEFAULT_FLEET_API_URL = "https://fastapinextjs-548129382487.asia-southeast3.run.app";
 const STOPPED_STATUS_IDS = [2, 4, 5];
+/** ทุกสถานะ — `truck-events` บังคับให้ส่ง `status_id` เสมอ */
+const ALL_STATUS_IDS = [1, 2, 3, 4, 5];
 const TIMEOUT_MS = 10_000;
 
 export interface FleetStop {
@@ -25,6 +27,7 @@ export interface FleetStop {
 }
 
 interface FleetTruck {
+  truck_id?: number | null;
   truckplate?: string | null;
   trucknum?: string | null;
   duration_days?: number | null;
@@ -89,4 +92,77 @@ async function readFleetStops(): Promise<Map<string, FleetStop> | null> {
   } catch {
     return null;
   }
+}
+
+/** สถานะ ATMS หนึ่งช่วง — ATMS เก็บละเอียดแค่ระดับวัน ไม่มีเวลา */
+export interface AtmsPeriod {
+  /** สถานะย่อย เช่น `BA` `BAQ` `A` */
+  code: string;
+  label: string;
+  /** วันที่เริ่ม `YYYY-MM-DD` (เวลาไทย) */
+  since: string;
+}
+
+interface AtmsSpan {
+  status_name?: string | null;
+  sub_status_name?: string | null;
+  sub_status_nickname?: string | null;
+  start_time?: string | null;
+}
+type AtmsStatus = AtmsSpan & { sub_segments?: AtmsSpan[] };
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(`${baseUrl()}${path}`, {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`ATMS ${res.status}`);
+  return (await res.json()) as T;
+}
+
+/**
+ * สถานะ ATMS ของรถคันเดียว ใหม่ → เก่า (รอบปัจจุบัน + รอบก่อนหน้า เท่าที่ ATMS ให้)
+ * ใช้ตอนกดดูรายละเอียดเท่านั้น · อ่านไม่ได้/ไม่พบรถ → `null`
+ */
+export async function getAtmsPeriods(plate: string, code: string): Promise<AtmsPeriod[] | null> {
+  try {
+    const found = await getJson<FleetCurrent>(
+      `/fleet/current?trucknum_search=${encodeURIComponent(code || plate)}&minimal=true`,
+    );
+    const truck = (found.data ?? [])
+      .flatMap((s) => s.branches ?? [])
+      .flatMap((b) => b.customers ?? [])
+      .flatMap((c) => c.vehicle_types ?? [])
+      .flatMap((v) => v.owner_types ?? [])
+      .flatMap((o) => o.trucks ?? [])
+      .find((t) => (plate ? t.truckplate?.trim() === plate : t.trucknum?.trim() === code));
+    if (!truck?.truck_id) return null;
+
+    const ids = ALL_STATUS_IDS.map((id) => `status_id=${id}`).join("&");
+    const events = await getJson<{ data?: { current?: AtmsStatus | null; previous?: AtmsStatus | null }[] }>(
+      `/fleet/truck-events?truck_id=${truck.truck_id}&minimal=false&${ids}`,
+    );
+    const row = events.data?.[0];
+    /* รอบก่อนหน้าเอาแค่สถานะสุดท้ายก่อนเปลี่ยน — พอให้เห็นว่าเปลี่ยนมาจากอะไร */
+    return row ? [...periodsOf(row.current), ...periodsOf(row.previous).slice(0, 1)] : [];
+  } catch {
+    return null;
+  }
+}
+
+/** ช่วงย่อยของรอบหนึ่ง ใหม่ → เก่า · ATMS แตกสถานะเดิมเป็นรายวันได้ จึงยุบวันที่ติดกันและสถานะเดียวกันเป็นช่วงเดียว */
+function periodsOf(status: AtmsStatus | null | undefined): AtmsPeriod[] {
+  if (!status) return [];
+  const spans = status.sub_segments?.length ? status.sub_segments.map((x) => ({ ...status, ...x })) : [status];
+  return spans
+    .map((s) => ({
+      code: s.sub_status_name?.trim() ?? "",
+      label: s.sub_status_nickname?.trim() || s.status_name?.trim() || "ไม่ทราบสถานะ",
+      since: (s.start_time ?? "").slice(0, 10),
+    }))
+    .filter((p) => p.since)
+    .sort((a, b) => a.since.localeCompare(b.since))
+    .filter((p, i, all) => p.code !== all[i - 1]?.code || p.label !== all[i - 1]?.label)
+    .reverse();
 }

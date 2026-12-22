@@ -1,6 +1,7 @@
 import { etlCol } from "@/lib/db";
 import { driversSyncedAt, readDriversOnVehicle } from "@/app/recruitment/_lib/drivers/master";
-import { getRepairBoardSyncedAt, getRepairDetail, type RepairDetail } from "./repair-status";
+import { getAtmsPeriods, type AtmsPeriod } from "@/app/recruitment/_lib/drivers/fleet-current";
+import { getRepairBoardSyncedAt, getRepairDetail, type RepairDetail, type RepairEvent } from "./repair-status";
 
 /**
  * รายละเอียดรถหนึ่งคันสำหรับ dialog ในขั้นยานยนต์ — **อ่านอย่างเดียว ไม่บันทึกลงคำขอ**
@@ -21,6 +22,14 @@ export interface VehicleDetail {
   plant: string;
   drivers: { drivercode: string; name: string }[];
   repair: RepairDetail | null;
+  /** ที่มาของสถานะรถจากสองระบบ · ไม่มี = backend ยังเป็นรุ่นก่อน */
+  status?: {
+    /** ทำไมถึงตัดสินแบบนั้น — มีเฉพาะตอนสองระบบไม่ตรงกัน */
+    reason: string;
+    mena: { mrCode: string; events: RepairEvent[] };
+    /** `null` = อ่าน ATMS ไม่ได้ */
+    atms: AtmsPeriod[] | null;
+  };
   synced: { vehicle: string | null; drivers: string | null; repair: string | null };
 }
 
@@ -69,11 +78,12 @@ export async function getVehicleDetail(key: string): Promise<VehicleDetail | nul
   const plant = t(doc.plant);
 
   /* เวลาเป็นของเสริม — อ่านไม่ได้ก็ยังแสดงรายละเอียดรถได้ (ขึ้น “อ่านไม่ได้”) */
-  const [drivers, repair, driversAt, repairAt] = await Promise.all([
+  const [drivers, found, driversAt, repairAt, atms] = await Promise.all([
     readDriversOnVehicle([plateNo, code]),
     plateNo ? getRepairDetail(plateNo) : null,
     driversSyncedAt().catch(() => null),
     getRepairBoardSyncedAt(),
+    getAtmsPeriods(plateNo, code),
   ]);
 
   return {
@@ -87,7 +97,12 @@ export async function getVehicleDetail(key: string): Promise<VehicleDetail | nul
     branch: t(doc.branch),
     plant: plant === "Unknown" ? "" : plant,
     drivers,
-    repair,
+    repair: found?.repair ?? null,
+    status: {
+      reason: found?.reason ?? "",
+      mena: { mrCode: found?.mrCode ?? "", events: found?.events ?? [] },
+      atms,
+    },
     synced: { vehicle: iso(doc.synced_at), drivers: driversAt, repair: repairAt },
   };
 }

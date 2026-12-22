@@ -70,7 +70,7 @@ import { todayInBangkok } from "@/lib/record-case-flow";
 import { THAI_MONTHS_SHORT } from "@/app/recruitment/_lib/drivers/types";
 import { OnboardingDialog } from "@/app/recruitment/_components/admin/onboarding-dialog";
 import { JrCell } from "@/app/recruitment/_components/admin/jr-cell";
-import { VehicleStatusCell } from "@/app/recruitment/_components/admin/repair-badge";
+import { VehicleStatusButton } from "@/app/recruitment/_components/admin/vehicle-detail-dialog";
 import type { RepairStatus } from "@/app/recruitment/_lib/requisitions/repair-status";
 import { RATING_TONE } from "@/app/recruitment/_components/admin/hr-document-rating";
 import { formatScore, levelOf, summarizeRating } from "@/app/recruitment/_lib/driver-rating";
@@ -1748,7 +1748,7 @@ export function CandidatesView({
                                 <span className="ml-1.5 font-mono text-11 text-mut">{t.vehicle.code}</span>
                               ) : null}
                             </span>
-                            <VehicleStatusCell repair={t.repair} />
+                            <VehicleStatusButton vehicle={t.vehicle} repair={t.repair} />
                           </div>
                         ) : (
                           <span className="text-mut">ยังไม่มีรถ</span>
