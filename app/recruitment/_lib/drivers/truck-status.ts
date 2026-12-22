@@ -1,7 +1,7 @@
 import { atmsCol, etlCol, hrCol } from "@/lib/db";
 import { todayInBangkok } from "@/lib/record-case-flow";
 import { readDrivers } from "@/app/recruitment/_lib/drivers/master";
-import { readRepairBoard, type RepairStatus } from "@/app/recruitment/_lib/requisitions/repair-status";
+import { isStillStopped, readRepairBoard, type RepairStatus } from "@/app/recruitment/_lib/requisitions/repair-status";
 import { getFleetStops, type FleetStop } from "@/app/recruitment/_lib/drivers/fleet-current";
 import { personName } from "@/app/recruitment/_lib/requisitions/types";
 import { getOnboardingRecords } from "@/app/recruitment/_lib/requisitions/onboarding-store";
@@ -362,7 +362,9 @@ export async function getTruckBoard(): Promise<TruckBoard> {
     if (!seen) continue;
     const assigned = byVehicle.get(plate) ?? (code ? byVehicle.get(code) : undefined);
     const crew = assigned?.crew ?? [];
-    const stop = stops ? (stops.get(plate) ?? (code ? stops.get(code) : undefined) ?? null) : null;
+    const atms = stops ? (stops.get(plate) ?? (code ? stops.get(code) : undefined) ?? null) : null;
+    /* บอร์ดขึ้น “รถซ่อมเสร็จสิ้น” แล้ว = ไม่นับซ่อม แม้ ATMS ยังไม่เปลี่ยนสถานะ */
+    const stop = atms && isStillStopped(atms, repairBoard.done[plate]) ? atms : null;
     const stopped = stops ? Boolean(stop) : Boolean(repairs[plate]);
     const repair = stopped ? (repairs[plate] ?? null) : null;
     if (stopped && repair?.label === FOR_SALE_STEP) continue;

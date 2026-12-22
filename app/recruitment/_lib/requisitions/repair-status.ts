@@ -16,6 +16,9 @@ import { getFleetStops, type FleetStop } from "@/app/recruitment/_lib/drivers/fl
  * = ยังไม่พร้อม · บอร์ดซ่อมบอกแค่ขั้นงาน/กำหนดเสร็จ (บอร์ดมีใบที่ไม่ปิดทั้งที่รถออกแล้ว เช่น ME059
  * LBMR26100408 ขั้น “รถซ่อม” หมายเหตุ “เสร็จสิ้น” แต่ ATMS = รถว่าง · ตรวจ 5 พ.ย. 2569)
  * อ่าน ATMS ไม่ได้ → ใช้บอร์ดซ่อมอย่างเดียวแบบเดิม
+ *
+ * **ยกเว้นบอร์ดขึ้น “รถซ่อมเสร็จสิ้น” แล้ว = ปกติ** แม้ ATMS ยังไม่เปลี่ยน B/BA กลับ (6438 · 22 ธ.ค. 2569)
+ * เว้นแต่ ATMS เริ่มหยุดวิ่งรอบใหม่หลังวันเสร็จ = ซ่อมซ้ำ (`isStillStopped`)
  */
 
 /** ป้ายขั้นงานซ่อม — ลอกจาก `maintenance-status-steps.ts` ของ mena-next-lb ห้ามตั้งคำเอง */
@@ -72,6 +75,30 @@ function bangkokYmd(iso: string | null | undefined): string {
   return new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
 }
 
+/** ขั้นล่าสุดดูจากเวลาของเหตุการณ์ ไม่ใช่ลำดับในอาร์เรย์ — บางใบมีเหตุการณ์ที่บันทึกย้อนหลัง */
+function lastEvent(job: TimelineJob): TimelineEvent | undefined {
+  let last: TimelineEvent | undefined;
+  for (const seg of job.segments ?? [])
+    for (const ev of seg.events ?? [])
+      if (!last || (ev.created_at ?? "") >= (last.created_at ?? "")) last = ev;
+  return last;
+}
+
+/**
+ * วันที่งานซ่อมเสร็จ `YYYY-MM-DD` · ว่าง = ยังไม่เสร็จ
+ * เวลาใน timeline เป็นเวลาไทยที่ลงท้าย `Z` — ตัดวันที่ตรง ๆ ห้ามบวก 7 ชม.
+ */
+function doneOn(job: TimelineJob | undefined): string {
+  if (!job) return "";
+  const last = lastEvent(job);
+  const at = last?.to_step_id === DONE_STEP ? (last.created_at ?? job.closed_at) : job.closed_at;
+  /* ใน Mongo เป็น `Date` จริง ๆ ไม่ใช่สตริง */
+  return (latestIso(null, at) ?? "").slice(0, 10);
+}
+
+/** ATMS หยุดวิ่งอยู่จริงไหม เมื่อบอร์ดบอกว่าซ่อมเสร็จวัน `done` — เริ่มหยุดหลังวันเสร็จ = เข้าซ่อมรอบใหม่ */
+export const isStillStopped = (stop: FleetStop, done: string | undefined): boolean => !done || stop.since > done;
+
 function statusOf(
   job: TimelineJob | undefined,
   estimateFinishAt: string | null | undefined,
@@ -79,12 +106,7 @@ function statusOf(
 ): RepairStatus | null {
   if (!job || job.closed_at) return null;
 
-  /* ขั้นล่าสุดดูจากเวลาของเหตุการณ์ ไม่ใช่ลำดับในอาร์เรย์ — บางใบมีเหตุการณ์ที่บันทึกย้อนหลัง */
-  let last: TimelineEvent | undefined;
-  for (const seg of job.segments ?? [])
-    for (const ev of seg.events ?? [])
-      if (!last || (ev.created_at ?? "") >= (last.created_at ?? "")) last = ev;
-
+  const last = lastEvent(job);
   const step = last?.to_step_id ?? null;
   if (step === DONE_STEP) return null;
 
@@ -115,14 +137,19 @@ const boardMrIds = (board: { mr_id?: number }[]) =>
  * **`syncedAt`** = `ingested_at` ล่าสุดของใบแจ้งซ่อมที่ค้างบนบอร์ด (ETL ดึงใบแจ้งซ่อมหลายรอบต่อวัน)
  * — `repair_board` เองไม่มีเวลา · ไม่ใช้ค่าล่าสุดของทั้งคอลเลกชันเพราะไม่มีดัชนี (sort ทั้งก้อน ~20 วิ)
  */
-export async function readRepairBoard(): Promise<{ statuses: Record<string, RepairStatus>; syncedAt: string | null }> {
+export async function readRepairBoard(): Promise<{
+  statuses: Record<string, RepairStatus>;
+  /** ทะเบียน → วันที่ซ่อมเสร็จ (`YYYY-MM-DD`) ของคันที่ใบล่าสุดบนบอร์ดเสร็จแล้ว */
+  done: Record<string, string>;
+  syncedAt: string | null;
+}> {
   try {
     const board = await (
       await etlCol<{ plate?: string; mr_id?: number; mr_code?: string }>("repairBoard")
     )
       .find({}, { projection: { plate: 1, mr_id: 1, mr_code: 1 } })
       .toArray();
-    if (!board.length) return { statuses: {}, syncedAt: null };
+    if (!board.length) return { statuses: {}, done: {}, syncedAt: null };
 
     const mrs = await (
       await etlCol<{
@@ -141,22 +168,26 @@ export async function readRepairBoard(): Promise<{ statuses: Record<string, Repa
     const byId = new Map(mrs.map((m) => [m._id, m]));
 
     const out: Record<string, RepairStatus> = {};
+    const done: Record<string, string> = {};
     let syncedAt: string | null = null;
     for (const m of mrs) syncedAt = latestIso(syncedAt, m.ingested_at);
     for (const b of board) {
       const plate = (b.plate ?? "").trim();
       const mr = b.mr_id != null ? byId.get(b.mr_id) : undefined;
       if (!plate || !mr) continue;
+      const job = mr.timeline_job?.jobs?.at(-1);
+      const finished = doneOn(job);
+      if (finished) done[plate] = finished;
       const status = statusOf(
-        mr.timeline_job?.jobs?.at(-1),
+        job,
         mr.estimate_finish_at,
         mr.code ?? b.mr_code ?? "",
       );
       if (status) out[plate] = status;
     }
-    return { statuses: out, syncedAt };
+    return { statuses: out, done, syncedAt };
   } catch {
-    return { statuses: {}, syncedAt: null };
+    return { statuses: {}, done: {}, syncedAt: null };
   }
 }
 
@@ -179,7 +210,8 @@ export async function getRepairBoard(): Promise<{ statuses: Record<string, Repai
   if (!stops) return board;
   const statuses: Record<string, RepairStatus> = {};
   for (const stop of stops.values())
-    if (stop.plate) statuses[stop.plate] = board.statuses[stop.plate] ?? fromStop(stop);
+    if (stop.plate && isStillStopped(stop, board.done[stop.plate]))
+      statuses[stop.plate] = board.statuses[stop.plate] ?? fromStop(stop);
   return { statuses, syncedAt: new Date().toISOString() };
 }
 
@@ -220,20 +252,21 @@ export interface RepairDetail extends RepairStatus {
 export async function getRepairDetail(plate: string): Promise<RepairDetail | null> {
   const key = plate.trim();
   if (!key) return null;
-  const [detail, stops] = await Promise.all([readRepairDetail(key), getFleetStops()]);
+  const [{ detail, done }, stops] = await Promise.all([readRepairDetail(key), getFleetStops()]);
   if (!stops) return detail;
   const stop = stops.get(key);
-  if (!stop) return null;
+  if (!stop || !isStillStopped(stop, done)) return null;
   return detail ?? { ...fromStop(stop), garage: "", problems: [] };
 }
 
-async function readRepairDetail(key: string): Promise<RepairDetail | null> {
+async function readRepairDetail(key: string): Promise<{ detail: RepairDetail | null; done: string }> {
+  const none = { detail: null, done: "" };
   try {
     const board = await (await etlCol<{ plate?: string; mr_id?: number; mr_code?: string }>("repairBoard")).findOne(
       { plate: key },
       { projection: { mr_id: 1, mr_code: 1 } },
     );
-    if (board?.mr_id == null) return null;
+    if (board?.mr_id == null) return none;
 
     const mr = await (
       await etlCol<{
@@ -248,11 +281,13 @@ async function readRepairDetail(key: string): Promise<RepairDetail | null> {
       { _id: board.mr_id },
       { projection: { code: 1, estimate_finish_at: 1, mechanic_name: 1, "tasks.problem": 1, timeline_job: 1 } },
     );
-    if (!mr) return null;
+    if (!mr) return none;
 
-    const status = statusOf(mr.timeline_job?.jobs?.at(-1), mr.estimate_finish_at, mr.code ?? board.mr_code ?? "");
-    if (!status) return null;
-    return {
+    const job = mr.timeline_job?.jobs?.at(-1);
+    const done = doneOn(job);
+    const status = statusOf(job, mr.estimate_finish_at, mr.code ?? board.mr_code ?? "");
+    if (!status) return { detail: null, done };
+    const detail: RepairDetail = {
       ...status,
       garage: (mr.mechanic_name ?? "").trim(),
       /* ช่างพิมพ์เป็นรายการ “- อาการ” หลายบรรทัดในช่องเดียว */
@@ -261,7 +296,8 @@ async function readRepairDetail(key: string): Promise<RepairDetail | null> {
         .map((line) => line.replace(/^\s*[-•*]\s*/, "").trim())
         .filter(Boolean),
     };
+    return { detail, done };
   } catch {
-    return null;
+    return none;
   }
 }

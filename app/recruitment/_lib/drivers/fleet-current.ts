@@ -20,12 +20,15 @@ export interface FleetStop {
   label: string;
   /** วันที่ค้างสถานะนี้ (ATMS คิดให้) · `null` = ไม่มีข้อมูล */
   days: number | null;
+  /** วันที่เริ่มสถานะนี้ `YYYY-MM-DD` (เวลาไทย) · ว่าง = ไม่มีข้อมูล */
+  since: string;
 }
 
 interface FleetTruck {
   truckplate?: string | null;
   trucknum?: string | null;
   duration_days?: number | null;
+  status_since?: string | null;
 }
 interface FleetCurrent {
   data?: {
@@ -78,6 +81,7 @@ async function readFleetStops(): Promise<Map<string, FleetStop> | null> {
                   plate: t.truckplate?.trim() ?? "",
                   label: status.status_name?.trim() || "รถซ่อม",
                   days: t.duration_days ?? null,
+                  since: (t.status_since ?? "").slice(0, 10),
                 };
                 for (const key of [t.truckplate, t.trucknum]) if (key?.trim()) out.set(key.trim(), stop);
               }
