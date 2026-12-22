@@ -4,9 +4,7 @@ import { cache } from "react";
 import { readSessionUser } from "./auth/session";
 import { hrCol } from "./db";
 import {
-  baseDefault,
   canSeeMenu,
-  hiddenMenuIds,
   leafMenus,
   stripInherited,
   type MenuScopes,
@@ -14,6 +12,10 @@ import {
   type ScopeKind,
   type Visibility,
 } from "./menu-access";
+import { legacyAllows, legacyHiddenIds } from "./access/legacy";
+import { allows, hiddenIds, isStrictId } from "./access/model";
+import { divisionOfDepartment } from "./access/org";
+import { getMyAccess, readGrants } from "./access/store";
 import { listDepartments, listDivisions, listUsers } from "./ncac/client";
 
 /**
@@ -62,6 +64,8 @@ export interface OrgDepartment {
   id: number;
   name: string;
   nameEn: string;
+  /** ฝ่ายจาก NCAC — อาจชี้ไปฝ่ายที่ไม่มีแถว (อยู่ใต้ “ไม่ระบุฝ่าย”) */
+  divisionId: number | null;
   /** จำนวนพนักงานที่ยัง Active ในแผนกนี้ — `null` = นับไม่ได้ (โหลด `/users` ไม่สำเร็จ) */
   headcount: number | null;
 }
@@ -72,24 +76,6 @@ export interface OrgDivision {
   nameEn: string;
   code: string;
   departments: OrgDepartment[];
-}
-
-/** แผนก → ฝ่าย อ่านซ้ำทุกหน้าที่มีเมนู จึงพักไว้ 5 นาที (โครงสร้างองค์กรเปลี่ยนไม่บ่อย) */
-const DEPT_TTL_MS = 5 * 60_000;
-let deptCache: { at: number; map: Map<number, number | null> } | undefined;
-
-async function divisionOfDepartment(): Promise<Map<number, number | null>> {
-  if (deptCache && Date.now() - deptCache.at < DEPT_TTL_MS) return deptCache.map;
-  try {
-    const rows = await listDepartments();
-    const map = new Map(rows.map((d) => [d.department_id, d.division_id ?? null]));
-    deptCache = { at: Date.now(), map };
-    return map;
-  } catch (err) {
-    // NCAC ล่มชั่วคราว — ใช้ของเก่าไปก่อนดีกว่าตัดสิทธิ์ตามฝ่ายทิ้งทั้งระบบ
-    if (deptCache) return deptCache.map;
-    throw err;
-  }
 }
 
 /** ฝ่าย → แผนก สำหรับตารางกำหนดสิทธิ์ · ฝ่ายเรียงตามรหัส แผนกเรียงตามชื่อ */
@@ -129,6 +115,7 @@ export async function getOrgTree(): Promise<OrgDivision[]> {
       id: d.department_id,
       name: d.department_name_th || d.department_name_en || `แผนก ${d.department_id}`,
       nameEn: d.department_name_en ?? "",
+      divisionId: d.division_id ?? null,
       headcount: users ? (heads.get(d.department_id) ?? 0) : null,
     });
   }
@@ -167,17 +154,11 @@ async function orgOf(departmentId: number | null): Promise<OrgUnit> {
  */
 export const getHiddenMenuIds = cache(async (): Promise<string[]> => {
   try {
-    const user = await readSessionUser();
-    if (!user) return [];
-    const scopes = await getMenuScopes();
-    /* สิทธิ์ย่อยที่ `defaultOff` นับว่าซ่อนอยู่แล้ว แม้ยังไม่มีใครตั้งค่าเลย */
-    const anyHidden =
-      leafMenus().some((m) => !baseDefault(m.id)) ||
-      [scopes.base, ...Object.values(scopes.divisions), ...Object.values(scopes.departments)].some((v) =>
-        Object.values(v).includes(false),
-      );
-    if (!anyHidden) return [];
-    return hiddenMenuIds(scopes, await orgOf(user.departmentId));
+    const me = await getMyAccess();
+    if (me === null) return [];
+    if (me !== "legacy") return hiddenIds(me.grants, me.chain);
+    const [user, scopes] = await Promise.all([readSessionUser(), getMenuScopes()]);
+    return legacyHiddenIds(scopes, await orgOf(user!.departmentId));
   } catch (err) {
     unstable_rethrow(err); // สัญญาณภายในของ Next (dynamic/redirect) ต้องโยนต่อ ห้ามกลืน
     console.warn("[menu-permissions] อ่านสิทธิ์เมนูไม่สำเร็จ — แสดงทุกเมนูไปก่อน", err);
@@ -186,23 +167,26 @@ export const getHiddenMenuIds = cache(async (): Promise<string[]> => {
 });
 
 /**
- * ผู้ใช้ที่ล็อกอินอยู่มีสิทธิ์เมนู/สิทธิ์ย่อยนี้ไหม — ใช้กันหน้าลึก เช่นหน้าประวัติรายคน (`registry-profile`)
- * ล้มเหลวแล้วเปิดให้ (ตาม `getHiddenMenuIds`)
+ * ผู้ใช้ที่ล็อกอินอยู่มีสิทธิ์เมนู/สิทธิ์ย่อยนี้ไหม — ใช้กันหน้าลึกและ API
+ * · id ระดับ “ดู” (เมนู / ดูทุกสาขา): อ่านไม่ได้ = เปิดให้ (ตาม `getHiddenMenuIds`)
+ * · id ระดับแก้ไขขึ้นไป หรือข้อมูลอ่อนไหว (`isStrictId`): อ่านไม่ได้ = ปฏิเสธ (Bew 8 ธ.ค. 2569)
  */
 export async function canAccessMenu(menuId: string): Promise<boolean> {
+  if (isStrictId(menuId)) return canAccessMenuStrict(menuId);
   return !(await getHiddenMenuIds()).includes(menuId);
 }
 
 /**
- * ด่านจริงของสิทธิ์ย่อยที่มีข้อมูลอ่อนไหว (เช่น `exit-interview`) — **ล้มเหลวแล้วปฏิเสธ**
- * ต่างจาก `canAccessMenu` ที่เปิดให้เมื่ออ่านสิทธิ์ไม่ได้ · ไม่ล็อกอิน = ไม่มีสิทธิ์
+ * ด่านจริงของสิทธิ์ที่มีข้อมูลอ่อนไหวหรือเขียนข้อมูล — **ล้มเหลวแล้วปฏิเสธ** · ไม่ล็อกอิน = ไม่มีสิทธิ์
  */
 export async function canAccessMenuStrict(menuId: string): Promise<boolean> {
   try {
-    const user = await readSessionUser();
-    if (!user) return false;
+    const me = await getMyAccess();
+    if (me === null) return false;
+    if (me !== "legacy") return allows(me.grants, me.chain, menuId);
+    const user = (await readSessionUser())!;
     const scopes = await getMenuScopes();
-    return canSeeMenu(scopes, menuId, await orgOf(user.departmentId));
+    return legacyAllows(scopes, menuId, await orgOf(user.departmentId));
   } catch (err) {
     unstable_rethrow(err);
     console.warn(`[menu-permissions] อ่านสิทธิ์ “${menuId}” ไม่สำเร็จ — ปฏิเสธไว้ก่อน`, err);
@@ -242,6 +226,10 @@ export async function saveMenuScope(input: {
 }): Promise<MenuScopes> {
   const user = await readSessionUser();
   if (!user) throw new MenuPermissionError("กรุณาเข้าสู่ระบบก่อน", 401);
+  // ย้ายเข้าระบบรายหน้าแล้ว กฎเดิมเป็นของสำรองไว้ย้อนกลับ — ห้ามแก้ ไม่งั้นย้อนกลับแล้วได้กฎที่ไม่มีใครตั้งใจ
+  if (await readGrants()) {
+    throw new MenuPermissionError("ย้ายไปกำหนดสิทธิ์รายหน้าแล้ว — แก้ที่หน้ากำหนดสิทธิ์ใหม่", 409);
+  }
 
   const kind = input.kind;
   if (kind !== "base" && kind !== "division" && kind !== "department") {

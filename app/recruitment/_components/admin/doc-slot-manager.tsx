@@ -13,6 +13,7 @@ import {
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { GripVertical, Loader2, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import { IconButton, SortableRow } from "@/app/recruitment/_components/question-manager";
 import { TextField } from "@/components/ui/field";
 import { ModalShell } from "@/components/ui/modal-shell";
@@ -116,14 +117,16 @@ export function DocSlotManager({
           </span>
         </span>
 
-        <button
-          type="button"
-          onClick={() => setEditing("new")}
-          className="flex items-center gap-1 rounded-field border border-dashed border-line px-2.5 py-1 text-12 text-mut transition-colors hover:border-primary/50 hover:text-primary"
-        >
-          <Plus size={12} strokeWidth={2} aria-hidden />
-          เพิ่มเอกสาร
-        </button>
+        <EditOnly>
+          <button
+            type="button"
+            onClick={() => setEditing("new")}
+            className="flex items-center gap-1 rounded-field border border-dashed border-line px-2.5 py-1 text-12 text-mut transition-colors hover:border-primary/50 hover:text-primary"
+          >
+            <Plus size={12} strokeWidth={2} aria-hidden />
+            เพิ่มเอกสาร
+          </button>
+        </EditOnly>
       </div>
 
       {shown === 0 ? (
@@ -150,17 +153,19 @@ export function DocSlotManager({
               >
                 {({ dragHandleRef, dragHandleProps }) => (
                   <>
-                    <button
-                      type="button"
-                      aria-label="ลากเพื่อจัดลำดับ"
-                      title="ลากเพื่อจัดลำดับ"
-                      disabled={working}
-                      ref={dragHandleRef}
-                      className="flex size-7 flex-none touch-none items-center justify-center rounded-selector text-mut transition-colors hover:bg-base-200 hover:text-ink disabled:opacity-25"
-                      {...dragHandleProps}
-                    >
-                      <GripVertical size={14} strokeWidth={1.8} aria-hidden />
-                    </button>
+                    <EditOnly>
+                      <button
+                        type="button"
+                        aria-label="ลากเพื่อจัดลำดับ"
+                        title="ลากเพื่อจัดลำดับ"
+                        disabled={working}
+                        ref={dragHandleRef}
+                        className="flex size-7 flex-none touch-none items-center justify-center rounded-selector text-mut transition-colors hover:bg-base-200 hover:text-ink disabled:opacity-25"
+                        {...dragHandleProps}
+                      >
+                        <GripVertical size={14} strokeWidth={1.8} aria-hidden />
+                      </button>
+                    </EditOnly>
 
                     <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                       <span className="flex flex-wrap items-center gap-1.5 text-13 font-medium">
@@ -189,19 +194,21 @@ export function DocSlotManager({
                       />
                     ) : null}
 
-                    <div className="flex flex-none items-center gap-0.5">
-                      <IconButton label="แก้ไข" onClick={() => setEditing(slot)}>
-                        <Pencil size={14} strokeWidth={1.8} aria-hidden />
-                      </IconButton>
-                      <IconButton
-                        label={locked ? "เอกสารหลักของระบบ ลบไม่ได้ — ซ่อนแทนได้" : "ลบ"}
-                        danger
-                        disabled={locked || working}
-                        onClick={() => remove(slot)}
-                      >
-                        <Trash2 size={14} strokeWidth={1.8} aria-hidden />
-                      </IconButton>
-                    </div>
+                    <EditOnly>
+                      <div className="flex flex-none items-center gap-0.5">
+                        <IconButton label="แก้ไข" onClick={() => setEditing(slot)}>
+                          <Pencil size={14} strokeWidth={1.8} aria-hidden />
+                        </IconButton>
+                        <IconButton
+                          label={locked ? "เอกสารหลักของระบบ ลบไม่ได้ — ซ่อนแทนได้" : "ลบ"}
+                          danger
+                          disabled={locked || working}
+                          onClick={() => remove(slot)}
+                        >
+                          <Trash2 size={14} strokeWidth={1.8} aria-hidden />
+                        </IconButton>
+                      </div>
+                    </EditOnly>
                   </>
                 )}
               </SortableRow>

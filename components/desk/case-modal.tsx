@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Lock, Mail, X } from "lucide-react";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { useDeskIdentity } from "@/components/auth/identity-provider";
 import { ApprovalPanel } from "@/components/desk/approval-panel";
 import { NotifyModal } from "@/components/desk/notify-modal";
@@ -268,8 +269,9 @@ export function CaseModal({
   const detailMissing =
     needsRootCauseDetail(draft.rootCause) && !draft.complaintDetails.trim();
 
-  const canApprove = isPendingFor(hrCase, me.employeeId);
-  const canClose = hrCase.status === "ready_to_close";
+  const canEdit = useCanEdit();
+  const canApprove = canEdit && isPendingFor(hrCase, me.employeeId);
+  const canClose = canEdit && hrCase.status === "ready_to_close";
 
   /**
    * เคสที่ยังไม่มีหน่วยงานผู้รับผิดชอบทำให้ทั้งบล็อก 2 ถูกล็อก (กฎอยู่ใน
@@ -277,7 +279,7 @@ export function CaseModal({
    * การล็อกเพราะสถานะ
    */
   const unassigned = !hrCase.departmentId;
-  const locked = !canEditSection(
+  const locked = !canEdit || !canEditSection(
     "actionPlan",
     hrCase.status,
     me.departmentId,
@@ -743,7 +745,7 @@ export function CaseModal({
                * เหตุผล (ปุ่มที่หายไปเฉย ๆ ทำให้คนหาไม่เจอและไม่รู้ว่าต้องทำอะไรก่อน) ·
                * ซ่อนเฉพาะตอนกำลังกรอกเหตุผลอนุมัติ/ปฏิเสธ ซึ่งเป็นโหมดตัดสินใจอย่างเดียว
                */}
-              {pendingAction ? null : (
+              {pendingAction || !canEdit ? null : (
                 <button
                   type="button"
                   onClick={() => setNotifyOpen(true)}
@@ -853,14 +855,16 @@ export function CaseModal({
                   ) : null}
 
                   {/* ปุ่มบันทึกเดียวของทั้งหน้า */}
-                  <button
-                    type="button"
-                    onClick={save}
-                    disabled={!dirty || busy || detailMissing}
-                    className="rounded-field bg-primary px-5 py-2 text-13 font-medium text-primary-content transition-opacity disabled:opacity-40"
-                  >
-                    บันทึก
-                  </button>
+                  {canEdit ? (
+                    <button
+                      type="button"
+                      onClick={save}
+                      disabled={!dirty || busy || detailMissing}
+                      className="rounded-field bg-primary px-5 py-2 text-13 font-medium text-primary-content transition-opacity disabled:opacity-40"
+                    >
+                      บันทึก
+                    </button>
+                  ) : null}
                 </>
               )}
             </div>

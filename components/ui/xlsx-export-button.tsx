@@ -94,7 +94,8 @@ export function XlsxMenuButton<T>({
   className = "py-1.5 pr-2 pl-3 text-13",
   ...props
 }: ExportProps<T> & {
-  onImport: () => void;
+  /** ไม่ส่ง = ไม่มีเมนูนำเข้า (คนที่ดูได้อย่างเดียว) */
+  onImport?: () => void;
   importLabel?: string;
   importHint?: string;
   /** เมนู “Sync จาก Google Sheet” — ส่งมาเฉพาะโหมด dev */
@@ -139,12 +140,14 @@ export function XlsxMenuButton<T>({
             disabled={props.count === 0}
             onSelect={download}
           />
-          <MenuItem
-            icon={<ClipboardPaste size={16} strokeWidth={2} aria-hidden />}
-            label={importLabel}
-            hint={importHint}
-            onSelect={onImport}
-          />
+          {onImport ? (
+            <MenuItem
+              icon={<ClipboardPaste size={16} strokeWidth={2} aria-hidden />}
+              label={importLabel}
+              hint={importHint}
+              onSelect={onImport}
+            />
+          ) : null}
           {onSync ? (
             <MenuItem
               icon={<FolderSync size={16} strokeWidth={2} aria-hidden />}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, RotateCcw, X } from "lucide-react";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { requestJson } from "@/lib/http";
 import { escapeHtml, runAction } from "@/lib/swal";
 import {
@@ -109,6 +110,7 @@ export function QuickStatusActions({
   busy: boolean;
   onChange: (to: RecordStatus) => void;
 }) {
+  if (!useCanEdit()) return null;
   return (
     <div className="flex items-center justify-end gap-1">
       {nextStatuses(record.status).map((to) => {

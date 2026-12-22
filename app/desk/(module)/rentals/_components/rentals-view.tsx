@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import { PageHead } from "@/components/desk/page-head";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchField, Select } from "@/components/ui/field";
@@ -213,12 +214,14 @@ export function RentalsView({
         actions={
           <>
             <ExitAlertBell items={exits} onOpenRoom={(id) => setDrawer({ kind: "room", id })} />
-            <AddMenu
-              apartmentName={board.apartments.find((a) => a.id === aptFilter)?.name}
-              canAddRoom={board.apartments.length > 0}
-              onAddRoom={() => setDrawer({ kind: "new-room", apartmentId: aptFilter })}
-              onAddApartment={() => setDrawer({ kind: "new-apartment" })}
-            />
+            <EditOnly>
+              <AddMenu
+                apartmentName={board.apartments.find((a) => a.id === aptFilter)?.name}
+                canAddRoom={board.apartments.length > 0}
+                onAddRoom={() => setDrawer({ kind: "new-room", apartmentId: aptFilter })}
+                onAddApartment={() => setDrawer({ kind: "new-apartment" })}
+              />
+            </EditOnly>
           </>
         }
       />

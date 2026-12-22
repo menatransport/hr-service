@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, Clock, MapPin, MapPinOff, Phone, RotateCcw, Trash2 } from "lucide-react";
 
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import { TextField, TextareaField } from "@/components/ui/field";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { requestJson } from "@/lib/http";
@@ -245,17 +246,20 @@ export function TraineeEvalDrawer({
                 <span className="font-semibold text-ink">ติดตามแล้ว</span> · {record.ack.by} · {thaiShortDateTime(record.ack.at)}
                 {record.ack.note ? <span className="mt-0.5 block text-mut">{record.ack.note}</span> : null}
               </p>
-              <button
-                type="button"
-                onClick={() => ack(false)}
-                disabled={saving}
-                className="btn-ghost flex flex-none items-center gap-1 px-2 py-1 text-12"
-              >
-                <RotateCcw size={12} aria-hidden />
-                เปิดธงกลับ
-              </button>
+              <EditOnly>
+                <button
+                  type="button"
+                  onClick={() => ack(false)}
+                  disabled={saving}
+                  className="btn-ghost flex flex-none items-center gap-1 px-2 py-1 text-12"
+                >
+                  <RotateCcw size={12} aria-hidden />
+                  เปิดธงกลับ
+                </button>
+              </EditOnly>
             </div>
           ) : (
+            <EditOnly>
             <div className="flex flex-col gap-2">
               <TextareaField id="eval-ack-note" label="บันทึกการติดตาม" optional value={note} onChange={setNote} rows={2} />
               <button
@@ -268,6 +272,7 @@ export function TraineeEvalDrawer({
                 ติดตามแล้ว
               </button>
             </div>
+            </EditOnly>
           )}
         </section>
       ) : (
@@ -400,10 +405,12 @@ function CheckinPanel({
     return (
       <section className="flex items-center justify-between gap-3 rounded-field border border-dashed border-line px-3 py-2.5 text-13">
         <span className="text-mut">{formatThaiDate(date)} · ไม่ได้ลงเวลา</span>
-        <button type="button" onClick={() => setEditing(true)} className="btn-sec flex items-center gap-1.5 px-3 py-1.5 text-12-5">
-          <Clock size={13} aria-hidden />
-          ลงเวลาแทน
-        </button>
+        <EditOnly>
+          <button type="button" onClick={() => setEditing(true)} className="btn-sec flex items-center gap-1.5 px-3 py-1.5 text-12-5">
+            <Clock size={13} aria-hidden />
+            ลงเวลาแทน
+          </button>
+        </EditOnly>
       </section>
     );
   }
@@ -435,20 +442,22 @@ function CheckinPanel({
           </p>
         ) : null}
       </div>
-      <span className="flex flex-none gap-1 self-start">
-        <button type="button" onClick={() => setEditing(true)} className="btn-ghost px-2 py-1 text-12">
-          แก้เวลา
-        </button>
-        <button
-          type="button"
-          onClick={remove}
-          title="ลบเคลียร์ ให้ลงใหม่"
-          aria-label="ลบการลงเวลา"
-          className="btn-ghost px-2 py-1 text-12 text-alert"
-        >
-          <Trash2 size={13} aria-hidden />
-        </button>
-      </span>
+      <EditOnly>
+        <span className="flex flex-none gap-1 self-start">
+          <button type="button" onClick={() => setEditing(true)} className="btn-ghost px-2 py-1 text-12">
+            แก้เวลา
+          </button>
+          <button
+            type="button"
+            onClick={remove}
+            title="ลบเคลียร์ ให้ลงใหม่"
+            aria-label="ลบการลงเวลา"
+            className="btn-ghost px-2 py-1 text-12 text-alert"
+          >
+            <Trash2 size={13} aria-hidden />
+          </button>
+        </span>
+      </EditOnly>
     </section>
   );
 }

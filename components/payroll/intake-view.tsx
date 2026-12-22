@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { PageHead } from "@/components/desk/page-head";
 import { ColumnList } from "@/components/payroll/column-list";
 import { ChecksPanel } from "@/components/payroll/checks-panel";
@@ -76,7 +77,7 @@ import { confirm, toastError, toastSuccess } from "@/lib/swal";
  * ที่เซิร์ฟเวอร์** — ถ้ายังมีข้อผิดพลาดค้าง HR ข้ามได้ต้องเขียนเหตุผลเท่านั้น
  */
 export function IntakeView({
-  canPass,
+  canPass: isPasser,
   identity,
   initialPeriod,
 }: {
@@ -85,6 +86,9 @@ export function IntakeView({
   /** รอบที่เปิดตอนเข้าหน้า — มาจาก `?period=` ในลิงก์ (ตรวจแล้วที่ `page.tsx`) */
   initialPeriod: PeriodRef;
 }) {
+  /* สิทธิ์ “ดู” เห็นสถานะได้ แต่ส่งไฟล์และตัดสินไม่ได้ */
+  const canEdit = useCanEdit();
+  const canPass = isPasser && canEdit;
   /* ซ่อนบนหน้าจอเพื่อให้อ่านง่าย — การกันจริงอยู่ที่ API (`scope-filter.ts`) */
   const items = useMemo(() => visibleItems(identity), [identity]);
   const owners = useMemo(
@@ -778,6 +782,10 @@ export function IntakeView({
                 เอาไฟล์ออก
               </button>
             </div>
+          ) : !canEdit ? (
+            <p className="rounded-field bg-base-200/70 px-3.5 py-3 text-12-5 text-mut">
+              บัญชีนี้ดูได้อย่างเดียว ส่งไฟล์ไม่ได้
+            </p>
           ) : (
             <div
               onDragOver={(event) => {

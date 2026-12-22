@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Paperclip, Plus, Trash2 } from "lucide-react";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { ExportExcelButton } from "@/components/desk/export-button";
 import { NotifyModal } from "@/components/desk/notify-modal";
 import { Avatar } from "@/components/ui/avatar";
@@ -681,7 +682,7 @@ function DeleteButton({
   onDelete: () => void;
   className?: string;
 }) {
-  if (!canDeleteCase(hrCase)) return null;
+  if (!useCanEdit() || !canDeleteCase(hrCase)) return null;
 
   return (
     <button
@@ -712,6 +713,7 @@ function DeptCell({
   onAssign: (id: DepartmentId) => void;
 }) {
   const id = `assign-${trackingNo}`;
+  const off = !useCanEdit() || disabled;
 
   if (!current) {
     return (
@@ -723,7 +725,7 @@ function DeptCell({
         placeholder="มอบหมาย"
         label={`มอบหมายหน่วยงานผู้รับผิดชอบของ ${trackingNo}`}
         variant="dashed"
-        disabled={disabled}
+        disabled={off}
         icon={<Plus size={13} strokeWidth={2.2} aria-hidden />}
       />
     );
@@ -737,7 +739,7 @@ function DeptCell({
       options={deptOptions}
       label={`เปลี่ยนหน่วยงานผู้รับผิดชอบของ ${trackingNo}`}
       variant="ghost"
-      disabled={disabled}
+      disabled={off}
     />
   );
 }

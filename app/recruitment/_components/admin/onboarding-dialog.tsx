@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, Info, Link2, Loader2, Pencil, Phone, TriangleAlert } from "lucide-react";
 
+import { EditOnly, useCanEdit } from "@/components/auth/menu-access-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { MascotLoader } from "@/components/ui/mascot";
 import { ModalShell } from "@/components/ui/modal-shell";
@@ -363,15 +364,17 @@ function ApplicantCard({
       {!record.drivercode && codeMatch ? (
         <p className="flex flex-wrap items-center gap-2 rounded-field bg-soft px-3 py-2 text-12-5">
           พบในทะเบียน: {codeMatch.name} <span className="font-mono">{codeMatch.drivercode}</span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onBind(codeMatch.drivercode)}
-            className="btn-pri ml-auto flex items-center gap-1 px-2.5 py-1 text-12"
-          >
-            <Link2 size={13} aria-hidden />
-            ผูกรหัส
-          </button>
+          <EditOnly>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onBind(codeMatch.drivercode)}
+              className="btn-pri ml-auto flex items-center gap-1 px-2.5 py-1 text-12"
+            >
+              <Link2 size={13} aria-hidden />
+              ผูกรหัส
+            </button>
+          </EditOnly>
         </p>
       ) : null}
       {atms?.exited && !record.outcome && stageOf(record) !== "working" ? (
@@ -437,6 +440,7 @@ function DeptCard({
 }
 
 function EditButton({ empty, label, onClick }: { empty: boolean; label?: string; onClick: () => void }) {
+  if (!useCanEdit()) return null;
   return (
     <button
       type="button"
@@ -490,7 +494,7 @@ function RequestKaCard({
   const fields = person ? shownFields("ka", values) : [];
   const handover = record.onboarding.handover?.values ?? {};
   const handoverFields = person ? shownFields("handover", handover) : [];
-  const editable = record.status !== "cancelled";
+  const editable = useCanEdit() && record.status !== "cancelled";
 
   return (
     <section className="flex-none overflow-hidden rounded-box border border-line bg-base-100">

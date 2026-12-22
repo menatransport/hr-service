@@ -8,7 +8,7 @@ import { canAccessMenu } from "@/lib/menu-permissions";
  * (เปิดหน้าประวัติได้ แต่ไม่เห็นแท็บเอกสาร · ไฟล์เอกสารกันที่ `GET …/documents/{fileId}` · 6 พ.ย. 2569)
  *
  * คืน `null` = ผ่าน · คืน response 403 = ส่งกลับไปเลย
- * อ่านสิทธิ์ไม่สำเร็จ = ผ่าน (ตาม `getHiddenMenuIds()`) — ล้มเหลวแล้วเปิด ไม่ล็อกทุกคนออกเพราะฐานสะดุด
+ * อ่านสิทธิ์ไม่สำเร็จ = **ปฏิเสธ** (สิทธิ์ v2: ทะเบียนระดับ “แก้ไข” · Bew 8 ธ.ค. 2569) — ดูได้ปกติ แก้ไม่ได้ชั่วคราว
  */
 export async function registryWriteDenied() {
   if (await canAccessMenu("registry-profile")) return null;

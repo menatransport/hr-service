@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { Nickname } from "@/app/recruitment/_components/admin/nickname";
 import { TraineeCell } from "@/app/recruitment/_components/admin/trainee-cell";
 import { TraineeVehicleModal } from "@/app/recruitment/_components/admin/trainee-vehicle-modal";
@@ -603,6 +604,7 @@ const MatrixRow = memo(function MatrixRow({
   onEditVehicle: (driver: TraineeBoardDriver) => void;
 }) {
   const { driver } = row;
+  const canEdit = useCanEdit();
   const dailyKey = dailyKeyOf(driver);
   const trainingDays = evals ? trainingDaysOf(row, year, month) : null;
   /* ยังไม่มีรหัส พจส. = ยังไม่มีสถานะรายวันให้ดู/กรอก — ลิงก์ไปหน้าเส้นทางของคำขอแทน */
@@ -702,7 +704,7 @@ const MatrixRow = memo(function MatrixRow({
       >
         <PlateCell
           vehicle={driver.vehicle}
-          editable={Boolean(driver.requisitionId && driver.drivercode)}
+          editable={canEdit && Boolean(driver.requisitionId && driver.drivercode)}
           onEdit={() => onEditVehicle(driver)}
         />
       </td>
@@ -770,7 +772,7 @@ const MatrixRow = memo(function MatrixRow({
             trial={cell?.trial ?? false}
             beforeStart={Boolean(driver.startDateISO) && iso < driver.startDateISO}
             isStart={iso === driver.startDateISO}
-            editable={Boolean(maxEntryISO && dailyKey) && iso <= maxEntryISO}
+            editable={canEdit && Boolean(maxEntryISO && dailyKey) && iso <= maxEntryISO}
             onSaved={onSaved}
             onExit={onExit}
             evalMark={evals && trainingDays ? markOf(evals.data, driver, iso, trainingDays.has(iso)) : null}

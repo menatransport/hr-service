@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CircleCheck, Download, Info, RotateCcw, TriangleAlert } from "lucide-react";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { PageHead } from "@/components/desk/page-head";
 import { NotifyButton } from "@/components/payroll/notify-panel";
 import { PeriodPicker } from "@/components/payroll/period-picker";
@@ -23,7 +24,7 @@ import { NO_REASON_TEXT, readinessLine, SCOPED_NOTE, statusText, summarizePeriod
  * และ **ของที่ผ่านโดยข้ามด่านแสดงเหตุผลไว้ตรงนี้** เพราะเหตุผลคือร่องรอยการตรวจสอบ
  */
 export function SummaryView({
-  canPass,
+  canPass: isPasser,
   identity,
   initialPeriod,
 }: {
@@ -31,6 +32,8 @@ export function SummaryView({
   identity: DeskIdentity;
   initialPeriod: PeriodRef;
 }) {
+  const canEdit = useCanEdit();
+  const canPass = isPasser && canEdit;
   const items = useMemo(() => visibleItems(identity), [identity]);
   const [period, setPeriod] = useState<PeriodRef>(initialPeriod);
   const [records, setRecords] = useState<Map<string, IntakeRecord>>(new Map());

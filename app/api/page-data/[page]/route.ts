@@ -2,9 +2,9 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
 import { fail, forbidden, unauthorized } from "@/app/api/_lib/respond";
+import { pageOf } from "@/lib/access/pages";
 import { readSessionUser } from "@/lib/auth/session";
 import { canAccessMenu } from "@/lib/menu-permissions";
-import { findModule } from "@/lib/modules";
 import { PAGE_LOADERS, type PageName } from "@/lib/page-data/loaders";
 
 /**
@@ -26,8 +26,8 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ page: s
     if (entry.access !== "public" && !(await readSessionUser())) {
       return unauthorized("หมดเวลาการเข้าสู่ระบบ — กรุณาเข้าสู่ระบบใหม่อีกครั้ง");
     }
-    const menu = entry.access === "menu" ? findModule(entry.path) : undefined;
-    if (menu && !(await canAccessMenu(menu.child?.id ?? menu.item.id))) {
+    const menu = entry.access === "menu" ? pageOf(entry.path) : undefined;
+    if (menu && !(await canAccessMenu(menu.id))) {
       return forbidden("ฝ่าย/แผนกของคุณยังไม่ได้รับสิทธิ์เมนูนี้");
     }
     const res = NextResponse.json(await entry.load(request.nextUrl.searchParams));

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Eye, FileText, Loader2, Plus, RotateCcw, SearchX, Trash2, UserRound } from "lucide-react";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { ColumnMenu, type ColumnFilterOption, type SortDir } from "@/components/ui/column-menu";
 import { CriminalRecordButton, CriminalRecordHeadTip } from "@/app/recruitment/_components/admin/criminal-record";
 import { SearchField } from "@/components/ui/field";
@@ -553,6 +554,7 @@ export function OnboardingView({
   /** ฝังอยู่ = คำขอที่เพิ่งแก้ (ฟอร์มคำขอ · KA / dialog) ส่งกลับให้หน้าแม่ทับแถวเดิม */
   onUpdated?: (updated: Requisition) => void;
 }) {
+  const canEdit = useCanEdit();
   const [own, setRecords] = useState(initial);
   const allRecords = embedded ? initial : own;
   /* เปิดจากลิงก์ `?open=` — ไปแท็บของคนนั้นเลย */
@@ -939,7 +941,7 @@ export function OnboardingView({
                 rows: visible,
               })}
             />
-            {stage === "open" && embedded ? (
+            {stage === "open" && !canEdit ? null : stage === "open" && embedded ? (
               <button
                 type="button"
                 onClick={startCreate}
@@ -1094,7 +1096,7 @@ export function OnboardingView({
                           <Eye size={15} strokeWidth={1.8} aria-hidden />
                         </IconButton>
                       ) : null}
-                      {!embedded && row.status === "cancelled" && stage === "ended" && !row.match && !row.hireName && !row.applicant ? (
+                      {!canEdit ? null : !embedded && row.status === "cancelled" && stage === "ended" && !row.match && !row.hireName && !row.applicant ? (
                         <IconButton label={`เปิดรับอีกครั้ง ${row.code}`} disabled={busyId === row.id} onClick={() => reopen(row)}>
                           <RotateCcw size={14} strokeWidth={1.8} aria-hidden />
                         </IconButton>

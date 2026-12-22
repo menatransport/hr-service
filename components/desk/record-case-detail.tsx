@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Pencil, PencilLine } from "lucide-react";
 
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import {
   statusActionIcon,
   statusActionTone,
@@ -231,6 +232,7 @@ export function RecordCaseDetail({
             บันทึกโดย {record.recorder.name} · {formatDateTime(record.createdAt)}
           </span>
 
+          <EditOnly>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -257,6 +259,7 @@ export function RecordCaseDetail({
               );
             })}
           </div>
+          </EditOnly>
         </div>
       </div>
     </div>

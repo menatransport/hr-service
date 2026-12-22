@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
 
+import { useCanSee } from "@/components/auth/menu-access-provider";
+import { useDeskIdentity } from "@/components/auth/identity-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { AvatarCropper } from "@/components/ui/avatar-cropper";
 import { requestJson } from "@/lib/http";
@@ -34,6 +36,9 @@ export function EmployeePhoto({
   imageUrl: string | null;
 }) {
   const router = useRouter();
+  /* รูปตัวเองเปลี่ยนได้เสมอ · รูปคนอื่นต้องมีสิทธิ์ “แก้ไข” ข้อมูลพนักงาน (ตรงกับ API) */
+  const canEditOthers = useCanSee("employee:edit");
+  const canChange = useDeskIdentity().employeeId === employeeId || canEditOthers;
   const input = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -104,14 +109,16 @@ export function EmployeePhoto({
         />
 
         {/* ดินสอเกาะมุมขวาล่างของวง — ขอบสีพื้นบัตรทำให้ปุ่มไม่จมไปกับรูป */}
-        <button
-          type="button"
-          onClick={() => input.current?.click()}
-          aria-label={imageUrl ? "เปลี่ยนรูปพนักงาน" : "เพิ่มรูปพนักงาน"}
-          className="absolute -right-1 -bottom-1 grid size-9 cursor-pointer place-items-center rounded-full border-[3px] border-base-100 bg-primary text-primary-content transition-transform duration-150 hover:scale-105 active:scale-95"
-        >
-          <Pencil size={14} strokeWidth={1.9} aria-hidden />
-        </button>
+        {canChange ? (
+          <button
+            type="button"
+            onClick={() => input.current?.click()}
+            aria-label={imageUrl ? "เปลี่ยนรูปพนักงาน" : "เพิ่มรูปพนักงาน"}
+            className="absolute -right-1 -bottom-1 grid size-9 cursor-pointer place-items-center rounded-full border-[3px] border-base-100 bg-primary text-primary-content transition-transform duration-150 hover:scale-105 active:scale-95"
+          >
+            <Pencil size={14} strokeWidth={1.9} aria-hidden />
+          </button>
+        ) : null}
       </div>
 
       {/* `<input type="file">` ดิบเป็นข้อยกเว้นที่ CLAUDE.md อนุญาต — ต้องซ่อนด้วย `sr-only` */}

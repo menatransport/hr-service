@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { requestJson } from "@/lib/http";
 import { BILL_FIELD_LABEL, type BillField } from "@/lib/rentals/types";
 import { toastError } from "@/lib/swal";
@@ -38,6 +39,7 @@ export function MoneyCell({
   className?: string;
 }) {
   const router = useRouter();
+  const canEdit = useCanEdit();
   const [text, setText] = useState(show(value));
   const [synced, setSynced] = useState(value);
   const [saving, setSaving] = useState(false);
@@ -90,7 +92,7 @@ export function MoneyCell({
           e.currentTarget.blur();
         }
       }}
-      disabled={saving}
+      disabled={saving || !canEdit}
       className={`field-ring bill-cell ${className}`}
     />
   );

@@ -26,6 +26,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import { QuestionEditor } from "@/app/recruitment/_components/question-editor";
 import { requestJson } from "@/lib/http";
 import { alertError, confirm, toastSuccess } from "@/lib/swal";
@@ -159,17 +160,19 @@ export function QuestionManager({
                 </span>
               </span>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setNewSection(section.id);
-                  setEditing("new");
-                }}
-                className="flex items-center gap-1 rounded-field border border-dashed border-line px-2.5 py-1 text-12 text-mut transition-colors hover:border-primary/50 hover:text-primary"
-              >
-                <Plus size={12} strokeWidth={2} aria-hidden />
-                เพิ่มคำถาม
-              </button>
+              <EditOnly>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewSection(section.id);
+                    setEditing("new");
+                  }}
+                  className="flex items-center gap-1 rounded-field border border-dashed border-line px-2.5 py-1 text-12 text-mut transition-colors hover:border-primary/50 hover:text-primary"
+                >
+                  <Plus size={12} strokeWidth={2} aria-hidden />
+                  เพิ่มคำถาม
+                </button>
+              </EditOnly>
             </div>
 
             {list.length === 0 ? (
@@ -206,17 +209,19 @@ export function QuestionManager({
                       {({ dragHandleRef, dragHandleProps }) => (
                         <>
                           <div className="flex items-center gap-2.5">
-                            <button
-                              type="button"
-                              aria-label="ลากเพื่อจัดลำดับ"
-                              title="ลากเพื่อจัดลำดับ"
-                              disabled={working}
-                              ref={dragHandleRef}
-                              className="flex size-7 flex-none touch-none items-center justify-center rounded-selector text-mut transition-colors hover:bg-base-200 hover:text-ink disabled:opacity-25"
-                              {...dragHandleProps}
-                            >
-                              <GripVertical size={14} strokeWidth={1.8} aria-hidden />
-                            </button>
+                            <EditOnly>
+                              <button
+                                type="button"
+                                aria-label="ลากเพื่อจัดลำดับ"
+                                title="ลากเพื่อจัดลำดับ"
+                                disabled={working}
+                                ref={dragHandleRef}
+                                className="flex size-7 flex-none touch-none items-center justify-center rounded-selector text-mut transition-colors hover:bg-base-200 hover:text-ink disabled:opacity-25"
+                                {...dragHandleProps}
+                              >
+                                <GripVertical size={14} strokeWidth={1.8} aria-hidden />
+                              </button>
+                            </EditOnly>
 
                             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                               <span className="flex flex-wrap items-center gap-1.5 text-13 font-medium">
@@ -262,19 +267,21 @@ export function QuestionManager({
                             ) : null}
 
                             {/* สองปุ่มเท่านั้น — แก้ไขกับลบ · ทำสำเนา/ปิดใช้ถูกถอดออกไปแล้ว */}
-                            <div className="flex flex-none items-center gap-0.5">
-                              <IconButton label="แก้ไข" onClick={() => setEditing(question)}>
-                                <Pencil size={14} strokeWidth={1.8} aria-hidden />
-                              </IconButton>
-                              <IconButton
-                                label="ลบ"
-                                danger
-                                disabled={locked || working}
-                                onClick={() => remove(question)}
-                              >
-                                <Trash2 size={14} strokeWidth={1.8} aria-hidden />
-                              </IconButton>
-                            </div>
+                            <EditOnly>
+                              <div className="flex flex-none items-center gap-0.5">
+                                <IconButton label="แก้ไข" onClick={() => setEditing(question)}>
+                                  <Pencil size={14} strokeWidth={1.8} aria-hidden />
+                                </IconButton>
+                                <IconButton
+                                  label="ลบ"
+                                  danger
+                                  disabled={locked || working}
+                                  onClick={() => remove(question)}
+                                >
+                                  <Trash2 size={14} strokeWidth={1.8} aria-hidden />
+                                </IconButton>
+                              </div>
+                            </EditOnly>
                           </div>
 
                           {issue ? (

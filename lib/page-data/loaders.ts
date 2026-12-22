@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 
+import { loadPermissions } from "@/lib/access/overview";
 import { readSessionUser } from "@/lib/auth/session";
 import { canAccessMenu } from "@/lib/menu-permissions";
 import { getMonthTotals, getRentalBoard } from "@/lib/rentals/store";
@@ -144,6 +145,7 @@ export const PAGE_LOADERS = {
   survey: { access: "menu", path: "/desk/survey", load: loadSurvey },
   parking: { access: "menu", path: "/desk/parking", load: loadParking },
   "driver-leave": { access: "menu", path: "/desk/driver-leave", load: loadDriverLeave },
+  permissions: { access: "menu", path: "/desk/permissions", load: loadPermissions },
   shell: { access: "login", path: null, load: loadShell },
   apply: { access: "public", path: null, load: loadApply },
   sign: { access: "public", path: null, load: loadSign },

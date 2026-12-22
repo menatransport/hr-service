@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { FolderPlus, Pencil, Plus, Trash2 } from "lucide-react";
 
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import { SearchField } from "@/components/ui/field";
 import {
   SegmentedControl,
@@ -190,27 +191,29 @@ export function ResignReasonsView({ initial }: { initial: ResignMaster }) {
             className="w-full sm:w-auto sm:self-start lg:self-auto"
           />
 
-          <div className="flex gap-2 lg:ml-auto">
-            <button
-              type="button"
-              onClick={() => setEditing({ kind: "category", category: null })}
-              className="btn-sec flex flex-1 cursor-pointer items-center justify-center gap-1.5 px-3 py-2 text-13 transition-colors hover:border-primary/40 hover:text-primary sm:flex-none"
-            >
-              <FolderPlus size={15} strokeWidth={1.8} aria-hidden />
-              เพิ่มหมวด
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setEditing({ kind: "reason", reason: null, categoryId: sortedCats[0]?.id ?? "" })
-              }
-              disabled={!sortedCats.length}
-              className="btn-pri flex flex-1 cursor-pointer items-center justify-center gap-1.5 px-3.5 py-2 text-13 font-medium disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
-            >
-              <Plus size={15} strokeWidth={2} aria-hidden />
-              เพิ่มรหัส
-            </button>
-          </div>
+          <EditOnly>
+            <div className="flex gap-2 lg:ml-auto">
+              <button
+                type="button"
+                onClick={() => setEditing({ kind: "category", category: null })}
+                className="btn-sec flex flex-1 cursor-pointer items-center justify-center gap-1.5 px-3 py-2 text-13 transition-colors hover:border-primary/40 hover:text-primary sm:flex-none"
+              >
+                <FolderPlus size={15} strokeWidth={1.8} aria-hidden />
+                เพิ่มหมวด
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setEditing({ kind: "reason", reason: null, categoryId: sortedCats[0]?.id ?? "" })
+                }
+                disabled={!sortedCats.length}
+                className="btn-pri flex flex-1 cursor-pointer items-center justify-center gap-1.5 px-3.5 py-2 text-13 font-medium disabled:cursor-not-allowed disabled:opacity-50 sm:flex-none"
+              >
+                <Plus size={15} strokeWidth={2} aria-hidden />
+                เพิ่มรหัส
+              </button>
+            </div>
+          </EditOnly>
         </SummaryToolbar>
 
         {/* ทางลัดไปหมวด */}
@@ -257,27 +260,29 @@ export function ResignReasonsView({ initial }: { initial: ResignMaster }) {
                   {EXIT_TYPES.find((t) => t.value === c.exitType)?.label}
                 </p>
               </div>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setEditing({ kind: "reason", reason: null, categoryId: c.id })}
-                  className="flex min-h-9 cursor-pointer items-center gap-1 rounded-field px-2.5 text-12-5 text-primary transition-colors hover:bg-base-100"
-                >
-                  <Plus size={14} strokeWidth={2} aria-hidden />
-                  เพิ่มรหัส{c.prefix}
-                </button>
-                <IconButton label={`แก้ไขหมวด ${c.prefix}`} onClick={() => setEditing({ kind: "category", category: c })}>
-                  <Pencil size={15} strokeWidth={1.8} aria-hidden />
-                </IconButton>
-                <IconButton
-                  label={all.length ? `ลบหมวด ${c.prefix} ไม่ได้ — ยังมีรหัสอยู่` : `ลบหมวด ${c.prefix}`}
-                  onClick={() => removeCategory(c)}
-                  disabled={all.length > 0}
-                  danger
-                >
-                  <Trash2 size={15} strokeWidth={1.8} aria-hidden />
-                </IconButton>
-              </div>
+              <EditOnly>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setEditing({ kind: "reason", reason: null, categoryId: c.id })}
+                    className="flex min-h-9 cursor-pointer items-center gap-1 rounded-field px-2.5 text-12-5 text-primary transition-colors hover:bg-base-100"
+                  >
+                    <Plus size={14} strokeWidth={2} aria-hidden />
+                    เพิ่มรหัส{c.prefix}
+                  </button>
+                  <IconButton label={`แก้ไขหมวด ${c.prefix}`} onClick={() => setEditing({ kind: "category", category: c })}>
+                    <Pencil size={15} strokeWidth={1.8} aria-hidden />
+                  </IconButton>
+                  <IconButton
+                    label={all.length ? `ลบหมวด ${c.prefix} ไม่ได้ — ยังมีรหัสอยู่` : `ลบหมวด ${c.prefix}`}
+                    onClick={() => removeCategory(c)}
+                    disabled={all.length > 0}
+                    danger
+                  >
+                    <Trash2 size={15} strokeWidth={1.8} aria-hidden />
+                  </IconButton>
+                </div>
+              </EditOnly>
             </header>
 
             {rows.length ? (
@@ -312,38 +317,40 @@ export function ResignReasonsView({ initial }: { initial: ResignMaster }) {
                       </span>
                       {!r.active ? <span className="chip ml-1 text-mut">ปิดใช้</span> : null}
                     </span>
-                    <div className="col-start-3 row-span-2 row-start-1 flex items-center gap-0.5 sm:col-start-auto sm:row-span-1 sm:row-start-auto">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={r.active}
-                        aria-label={r.active ? `ปิดใช้ ${r.code}` : `เปิดใช้ ${r.code}`}
-                        title={r.active ? "เปิดใช้อยู่ — กดเพื่อซ่อนจากตัวเลือก" : "ปิดใช้อยู่ — กดเพื่อเปิดใช้"}
-                        onClick={() => toggleActive(r)}
-                        className="flex size-9 cursor-pointer items-center justify-center rounded-field hover:bg-base-200"
-                      >
-                        <span
-                          className={`relative h-5 w-9 rounded-full transition-colors ${
-                            r.active ? "bg-primary" : "bg-base-300"
-                          }`}
+                    <EditOnly>
+                      <div className="col-start-3 row-span-2 row-start-1 flex items-center gap-0.5 sm:col-start-auto sm:row-span-1 sm:row-start-auto">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={r.active}
+                          aria-label={r.active ? `ปิดใช้ ${r.code}` : `เปิดใช้ ${r.code}`}
+                          title={r.active ? "เปิดใช้อยู่ — กดเพื่อซ่อนจากตัวเลือก" : "ปิดใช้อยู่ — กดเพื่อเปิดใช้"}
+                          onClick={() => toggleActive(r)}
+                          className="flex size-9 cursor-pointer items-center justify-center rounded-field hover:bg-base-200"
                         >
                           <span
-                            className={`absolute top-0.5 size-4 rounded-full bg-base-100 transition-all ${
-                              r.active ? "left-4.5" : "left-0.5"
+                            className={`relative h-5 w-9 rounded-full transition-colors ${
+                              r.active ? "bg-primary" : "bg-base-300"
                             }`}
-                          />
-                        </span>
-                      </button>
-                      <IconButton
-                        label={`แก้ไข ${r.code}`}
-                        onClick={() => setEditing({ kind: "reason", reason: r, categoryId: r.categoryId })}
-                      >
-                        <Pencil size={15} strokeWidth={1.8} aria-hidden />
-                      </IconButton>
-                      <IconButton label={`ลบ ${r.code}`} onClick={() => removeReason(r)} danger>
-                        <Trash2 size={15} strokeWidth={1.8} aria-hidden />
-                      </IconButton>
-                    </div>
+                          >
+                            <span
+                              className={`absolute top-0.5 size-4 rounded-full bg-base-100 transition-all ${
+                                r.active ? "left-4.5" : "left-0.5"
+                              }`}
+                            />
+                          </span>
+                        </button>
+                        <IconButton
+                          label={`แก้ไข ${r.code}`}
+                          onClick={() => setEditing({ kind: "reason", reason: r, categoryId: r.categoryId })}
+                        >
+                          <Pencil size={15} strokeWidth={1.8} aria-hidden />
+                        </IconButton>
+                        <IconButton label={`ลบ ${r.code}`} onClick={() => removeReason(r)} danger>
+                          <Trash2 size={15} strokeWidth={1.8} aria-hidden />
+                        </IconButton>
+                      </div>
+                    </EditOnly>
                   </li>
                 ))}
               </ul>

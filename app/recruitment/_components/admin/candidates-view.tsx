@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { PhotoPreview } from "@/components/ui/photo-preview";
 import { mediaThumbUrl } from "@/lib/media";
 import { Fragment, useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
@@ -1006,6 +1007,7 @@ export function CandidatesView({
   /** ใบที่เปิดกล่องเอกสารค้างไว้ที่ช่องใบขับขี่ (คอลัมน์ประเภทใบขับขี่) */
   const [licenseFor, setLicenseFor] = useState<Application | null>(null);
   /* Sync ใบสมัครจาก Google Form — วางแถว (ทุกโหมด) / ชี้ path ไฟล์ (เฉพาะ dev) */
+  const canEdit = useCanEdit();
   const [syncMode, setSyncMode] = useState<FormSyncMode | null>(null);
   const [drafting, setDrafting] = useState<Application | null>(null);
   /** ฉบับที่กล่องทำเอกสารเปิดขึ้นมาก่อน — ปุ่มดาวเปิดตรงที่ Driver Rating */
@@ -1580,10 +1582,10 @@ export function CandidatesView({
               <th className="sticky top-0 z-10 w-[132px] border-b border-line-strong bg-head px-2 py-1 text-right whitespace-nowrap">
                 <span className="sr-only">จัดการ</span>
                 <XlsxMenuButton
-                  onImport={() => setSyncMode("paste")}
+                  onImport={canEdit ? () => setSyncMode("paste") : undefined}
                   importLabel="นำเข้า · วางแถวใบสมัคร"
                   importHint="คัดลอกแถวจากชีต “การตอบแบบฟอร์ม 1”"
-                  onSync={process.env.NODE_ENV === "development" ? () => setSyncMode("path") : undefined}
+                  onSync={canEdit && process.env.NODE_ENV === "development" ? () => setSyncMode("path") : undefined}
                   syncHint="ดึงแท็บ “ผู้สมัคร” · เฉพาะรอการติดต่อ"
                   name="ผู้สมัคร"
                   count={visible.length}
@@ -1609,9 +1611,10 @@ export function CandidatesView({
           <tbody>
             {paged.pageRows.map((a) => {
               const locked = a.erased;
+              const readOnly = locked || !canEdit;
               const cell = {
                 candidate: a,
-                locked,
+                locked: readOnly,
                 onPatch: (patch: CellPatch) => patchCandidate(a.id, patch),
               };
 
@@ -1694,7 +1697,7 @@ export function CandidatesView({
                           start={a.trainingStartOn}
                           due={a.status === "interview_passed"}
                           short={showTrainee}
-                          locked={locked}
+                          locked={readOnly}
                           onEdit={() => setRcFor({ application: a, target: null })}
                         />
                       </td>
@@ -1821,7 +1824,7 @@ export function CandidatesView({
                         <LicenseCell
                           type={a.licenseType}
                           hasImage={a.hasLicenseImage}
-                          locked={locked}
+                          locked={readOnly}
                           busy={opening === `license:${a.id}`}
                           onOpen={() => openLicense(a.id)}
                         />
@@ -1883,7 +1886,7 @@ export function CandidatesView({
                   <td className="px-3 py-2 text-right">
                     <div className="inline-flex items-center gap-1.5">
                       {/* ข้อมูล RC → หน้าติดตามพนักงานใหม่ · ปลด/ลาออกทำที่นี่ที่เดียว */}
-                      {!locked && rqByApplication.get(a.id) ? (
+                      {!readOnly && rqByApplication.get(a.id) ? (
                         <RcButton
                           requisition={rqByApplication.get(a.id)!}
                           name={a.fullName}
@@ -1903,7 +1906,7 @@ export function CandidatesView({
                       ) : null}
 
                       {/* ย้ายสาขา — เฉพาะใบที่ยังไม่ผูก RQ (ผูกแล้วอยู่สาขาของ RQ เสมอ) */}
-                      {!locked && site && !rqByApplication.get(a.id) ? (
+                      {!readOnly && site && !rqByApplication.get(a.id) ? (
                         <button
                           type="button"
                           onClick={() => moveSite(a)}

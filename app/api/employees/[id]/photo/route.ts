@@ -1,13 +1,17 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
-import { badRequest, fail, ok } from "@/app/api/_lib/respond";
+import { badRequest, fail, forbidden, ok } from "@/app/api/_lib/respond";
+import { readSessionUser } from "@/lib/auth/session";
+import { canAccessMenu } from "@/lib/menu-permissions";
 import { getUser, updateUser } from "@/lib/ncac/client";
 import type { UserUpdate } from "@/lib/ncac/types";
 import { UploadError, uploadImage } from "@/lib/uploads";
 
 /**
  * `PUT /api/employees/{employee_id}/photo` — ตั้งรูปโปรไฟล์พนักงาน
+ *
+ * เปลี่ยนได้เฉพาะรูปของตัวเอง หรือคนที่ “แก้ไข” หน้าข้อมูลพนักงานได้ (Bew 22 ธ.ค. 2569)
  *
  * ส่งเป็น `multipart/form-data` ฟิลด์ `file` (รูปสี่เหลี่ยมจัตุรัสที่ครอปมาแล้ว
  * จาก `AvatarCropper`) · ทำสามขั้น:
@@ -53,6 +57,10 @@ export async function PUT(
   try {
     const { id } = await ctx.params;
     const employeeId = decodeURIComponent(id);
+
+    if ((await readSessionUser())?.employeeId !== employeeId && !(await canAccessMenu("employee:edit"))) {
+      return forbidden("เปลี่ยนได้เฉพาะรูปของตัวเอง");
+    }
 
     const form = await request.formData().catch(() => null);
     const file = form?.get("file");

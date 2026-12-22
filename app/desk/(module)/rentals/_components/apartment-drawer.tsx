@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Save } from "lucide-react";
 
+import { useCanEdit } from "@/components/auth/menu-access-provider";
 import { SelectField, TextField, TextareaField } from "@/components/ui/field";
 import { SegmentedControl } from "@/components/ui/summary-panel";
 import { requestJson } from "@/lib/http";
@@ -48,6 +49,7 @@ export function ApartmentDrawer({
     remark: apartment?.remark ?? "",
   });
   const [busy, setBusy] = useState(false);
+  const canEdit = useCanEdit();
   const set = (k: keyof typeof f) => (v: string) => setF((cur) => ({ ...cur, [k]: v }));
 
   async function save() {
@@ -75,16 +77,19 @@ export function ApartmentDrawer({
       sub={apartment ? `${rooms.filter((r) => r.state !== "cancelled").length} ห้องในเดือนนี้` : undefined}
       onClose={onClose}
       footer={
-        <button
-          type="button"
-          onClick={save}
-          disabled={busy}
-          className="btn-pri inline-flex items-center gap-1.5 px-4 py-2 text-13 disabled:opacity-45"
-        >
-          <Save size={14} aria-hidden /> {apartment ? "บันทึก" : "เพิ่มที่พัก"}
-        </button>
+        canEdit ? (
+          <button
+            type="button"
+            onClick={save}
+            disabled={busy}
+            className="btn-pri inline-flex items-center gap-1.5 px-4 py-2 text-13 disabled:opacity-45"
+          >
+            <Save size={14} aria-hidden /> {apartment ? "บันทึก" : "เพิ่มที่พัก"}
+          </button>
+        ) : null
       }
     >
+      <fieldset disabled={!canEdit} className="contents">
       <DrawerSection title="ข้อมูลที่พัก">
         <TextField id="apt-name" label="ชื่อที่พัก" value={f.name} onChange={set("name")} placeholder="เช่น ห้องเช่า ป้าจุ๊ป (หัวหมาก)" />
         <div className="grid gap-3 sm:grid-cols-2">
@@ -147,12 +152,13 @@ export function ApartmentDrawer({
         </div>
         <TextareaField id="apt-remark" label="หมายเหตุ" optional value={f.remark} onChange={set("remark")} rows={2} />
       </DrawerSection>
+      </fieldset>
 
       {apartment ? (
         <DrawerSection
           title="ห้องในที่พักนี้"
           action={
-            onAddRoom ? (
+            onAddRoom && canEdit ? (
               <button type="button" onClick={onAddRoom} className="btn-soft inline-flex items-center gap-1 px-2.5 py-1 text-12">
                 <Plus size={13} aria-hidden /> เพิ่มห้อง
               </button>

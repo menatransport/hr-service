@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { FileDown, FileStack, Link2, Save, SquarePen } from "lucide-react";
 
+import { EditOnly, useCanEdit } from "@/components/auth/menu-access-provider";
 import { AttachmentGallery } from "@/components/ui/attachment-gallery";
 import { DateField, NumberField, SelectField, TextField, TextareaField } from "@/components/ui/field";
 import { ModalShell } from "@/components/ui/modal-shell";
@@ -212,6 +213,8 @@ export function HrDocumentMaker({
     );
   });
   const dirty = !sameFill(fill, baseline);
+  /* สิทธิ์ “ดู” เปิดดูเอกสารได้ แต่บันทึก เซ็น และส่งออกฉบับที่ต้องลงประวัติไม่ได้ */
+  const mayEdit = useCanEdit();
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
   const mine = useMySignature(!application.erased);
@@ -266,7 +269,7 @@ export function HrDocumentMaker({
     ? HR_DOCUMENTS.filter((d) => d.id === "profile")
     : HR_DOCUMENTS;
   const doc = docs.find((d) => d.id === current) ?? docs[0];
-  const canEdit = Boolean(onPatch) && !application.erased;
+  const canEdit = mayEdit && Boolean(onPatch) && !application.erased;
 
   const set =
     <K extends keyof DocFill>(key: K) =>
@@ -322,7 +325,7 @@ export function HrDocumentMaker({
     });
   }
 
-  const fillDirty = dirty && !application.erased;
+  const fillDirty = mayEdit && dirty && !application.erased;
   const unsaved = fillDirty || (canEdit && ratingDirty > 0);
 
   /** ปุ่มบันทึก — ค่าในช่องกรอก + ลายเซ็น และคะแนน Driver Rating ที่ค้าง (ถ้ามี) */
@@ -531,7 +534,7 @@ export function HrDocumentMaker({
               searchable
               searchPlaceholder="ค้นเลข JR ลูกค้า แพล้น ครูฝึก ทะเบียน"
               clearable={Boolean(chosen)}
-              readOnly={linking || application.erased}
+              readOnly={linking || application.erased || !mayEdit}
               options={rqOptions}
               value={chosen?.id ?? ""}
               onChange={pickRequisition}
@@ -708,7 +711,7 @@ export function HrDocumentMaker({
             {unsaved ? "มีค่าที่ยังไม่บันทึก — ส่งออก PDF ได้ แต่ค่าจะยังไม่ถูกเก็บจนกว่าจะกดบันทึก" : ""}
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            {!application.erased ? (
+            {mayEdit && !application.erased ? (
               <button
                 type="button"
                 onClick={() => setLinkOpen(true)}
@@ -718,19 +721,21 @@ export function HrDocumentMaker({
                 ลิงก์ให้ผู้สมัครเซ็น
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={() => void save()}
-              disabled={!unsaved || saving}
-              className="btn-sec flex items-center gap-2 px-4 py-2.5 text-13 font-medium transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-60"
-            >
-              <Save size={14} strokeWidth={2} aria-hidden />
-              บันทึกข้อมูล
-            </button>
+            <EditOnly>
+              <button
+                type="button"
+                onClick={() => void save()}
+                disabled={!unsaved || saving}
+                className="btn-sec flex items-center gap-2 px-4 py-2.5 text-13 font-medium transition-colors hover:border-primary/40 hover:text-primary disabled:opacity-60"
+              >
+                <Save size={14} strokeWidth={2} aria-hidden />
+                บันทึกข้อมูล
+              </button>
+            </EditOnly>
             <button
               type="button"
               onClick={() => void exportPdf()}
-              disabled={printing}
+              disabled={printing || (!mayEdit && isHrRecordDoc(doc.id) && !application.erased)}
               className="btn-pri flex items-center gap-2 px-4 py-2.5 text-13 font-medium disabled:opacity-60"
             >
               <FileDown size={14} strokeWidth={2} aria-hidden />
@@ -807,7 +812,7 @@ export function HrDocumentMaker({
               </div>
             ))}
 
-            {!application.erased ? (
+            {mayEdit && !application.erased ? (
               <SignaturePanel
                 doc={doc.id}
                 signatures={fill.signatures}

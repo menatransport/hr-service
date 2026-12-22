@@ -13,6 +13,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 
+import { EditOnly, useCanEdit } from "@/components/auth/menu-access-provider";
 import { ColumnMenu, type ColumnFilterOption, type SortDir } from "@/components/ui/column-menu";
 import { SearchField, Select } from "@/components/ui/field";
 import { TablePager, usePaged } from "@/components/ui/table-pager";
@@ -502,14 +503,16 @@ export function RequisitionsView({
 
           {/* ปุ่มสร้างอยู่เฉพาะแท็บนี้ **โดยตั้งใจ** — มันสร้างคำขอ ไม่ได้สร้างใบสมัคร
               (ใบสมัครเข้ามาจากฟอร์มหน้าบ้านเท่านั้น) */}
-          <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="btn-pri flex cursor-pointer items-center justify-center gap-1.5 px-3.5 py-2 text-13 font-medium lg:ml-auto"
-          >
-            <Plus size={16} strokeWidth={2.2} aria-hidden />
-            ขอสรรหา
-          </button>
+          <EditOnly>
+            <button
+              type="button"
+              onClick={() => setCreating(true)}
+              className="btn-pri flex cursor-pointer items-center justify-center gap-1.5 px-3.5 py-2 text-13 font-medium lg:ml-auto"
+            >
+              <Plus size={16} strokeWidth={2.2} aria-hidden />
+              ขอสรรหา
+            </button>
+          </EditOnly>
         </SummaryToolbar>
 
         <SummaryStrip className="flex flex-wrap items-end justify-between gap-x-3">
@@ -737,26 +740,28 @@ export function RequisitionsView({
                   </td>
 
                   <td className="px-3 py-2">
-                    <div className="flex items-center justify-end gap-0.5">
-                      {row.status === "cancelled" ? (
-                        <IconButton
-                          label={`เปิดรับอีกครั้ง ${row.code}`}
-                          disabled={busy}
-                          onClick={() => reopen(row)}
-                        >
-                          <RotateCcw size={14} strokeWidth={1.8} aria-hidden />
-                        </IconButton>
-                      ) : (
-                        <IconButton
-                          label={`ยกเลิกคำขอ ${row.code}`}
-                          danger
-                          disabled={busy}
-                          onClick={() => setCancelling(row)}
-                        >
-                          <Trash2 size={14} strokeWidth={1.8} aria-hidden />
-                        </IconButton>
-                      )}
-                    </div>
+                    <EditOnly>
+                      <div className="flex items-center justify-end gap-0.5">
+                        {row.status === "cancelled" ? (
+                          <IconButton
+                            label={`เปิดรับอีกครั้ง ${row.code}`}
+                            disabled={busy}
+                            onClick={() => reopen(row)}
+                          >
+                            <RotateCcw size={14} strokeWidth={1.8} aria-hidden />
+                          </IconButton>
+                        ) : (
+                          <IconButton
+                            label={`ยกเลิกคำขอ ${row.code}`}
+                            danger
+                            disabled={busy}
+                            onClick={() => setCancelling(row)}
+                          >
+                            <Trash2 size={14} strokeWidth={1.8} aria-hidden />
+                          </IconButton>
+                        )}
+                      </div>
+                    </EditOnly>
                   </td>
                 </tr>
               );
@@ -834,6 +839,7 @@ function TrainerCell({
   onChange: (drivercode: string) => void;
 }) {
   const current = row.trainer;
+  const off = !useCanEdit() || busy;
 
   return (
     <Select
@@ -843,12 +849,12 @@ function TrainerCell({
       options={drivers}
       searchable
       clearable={Boolean(current)}
-      disabled={busy}
+      disabled={off}
       searchPlaceholder="ค้นชื่อ รหัส หรือสาขา…"
       trigger={
         <button
           type="button"
-          disabled={busy}
+          disabled={off}
           title={current ? `ครูฝึก ${current.name} — กดเพื่อเปลี่ยน` : "กดเพื่อระบุครูฝึก"}
           /* ไม่มีวงแหวนโฟกัส (คำขอเจ้าของงาน) — Radix คืนโฟกัสมาที่ปุ่มหลังปิดรายการ วงแหวน
              กลางจึงค้างอยู่ทุกครั้งที่เลือกเสร็จ · คนใช้คีย์บอร์ดยังเห็นตำแหน่งจากพื้น/เส้นที่เปลี่ยนสีแทน */

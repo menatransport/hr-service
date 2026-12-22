@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, CalendarDays, Link2, LogOut, RotateCcw, Save, UserPlus } from "lucide-react";
 
+import { EditOnly, useCanEdit } from "@/components/auth/menu-access-provider";
 import { DateField, NumberField, SelectField, TextField, TextareaField } from "@/components/ui/field";
 import { SegmentedControl } from "@/components/ui/summary-panel";
 import { requestJson } from "@/lib/http";
@@ -59,6 +60,7 @@ export function RoomDrawer({
   const router = useRouter();
   const [, startTransition] = useTransition();
   const refresh = () => startTransition(() => router.refresh());
+  const canEdit = useCanEdit();
 
   if (!r) {
     return (
@@ -79,7 +81,7 @@ export function RoomDrawer({
   const cancelled = r.state === "cancelled";
   const end = monthEnd(board.month);
   const current = r.occupants.filter((o) => !o.stay.checkOut || o.stay.checkOut > end);
-  const canAdd = room.status === "active" && current.length < room.capacity;
+  const canAdd = canEdit && room.status === "active" && current.length < room.capacity;
 
   return (
     <Drawer
@@ -215,6 +217,7 @@ function OccupantRow({
   };
   const [pick, setPick] = useState<DriverPick | null>(null);
   const [busy, setBusy] = useState(false);
+  const canEdit = useCanEdit();
 
   async function save(body: Record<string, unknown>, success: string) {
     setBusy(true);
@@ -236,7 +239,7 @@ function OccupantRow({
     <div className="flex flex-col gap-2">
       <div className="flex items-start justify-between gap-3">
         <OccupantLine o={o} month={month} />
-        {!o.stay.checkOut ? (
+        {canEdit && !o.stay.checkOut ? (
           <div className="flex flex-none gap-1">
             {!o.stay.drivercode ? (
               <button
@@ -500,15 +503,17 @@ function CancelRoom({
         <p className="text-12-5 text-mut text-pretty">
           ยกเลิกแล้ว<b className="font-semibold text-ink">ไม่ลบห้อง</b> — เดือนก่อน ๆ ยังเห็นครบ เดือนที่ยกเลิกขึ้นสีแดง
         </p>
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          disabled={hasCurrent}
-          title={hasCurrent ? "บันทึกย้ายออกผู้พักก่อน" : undefined}
-          className="btn-danger inline-flex items-center gap-1.5 px-3.5 py-2 text-12-5 disabled:opacity-45"
-        >
-          <Ban size={14} aria-hidden /> ยกเลิกสัญญา
-        </button>
+        <EditOnly>
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            disabled={hasCurrent}
+            title={hasCurrent ? "บันทึกย้ายออกผู้พักก่อน" : undefined}
+            className="btn-danger inline-flex items-center gap-1.5 px-3.5 py-2 text-12-5 disabled:opacity-45"
+          >
+            <Ban size={14} aria-hidden /> ยกเลิกสัญญา
+          </button>
+        </EditOnly>
       </div>
     );
   }
@@ -569,9 +574,11 @@ function ReopenRoom({ room, onSaved }: { room: RentalRoom; onSaved: () => void }
         ยกเลิกสัญญาเมื่อ {thaiDate(room.cancelledOn, "full")}
         {room.cancelReason ? ` · ${room.cancelReason}` : ""}
       </p>
-      <button type="button" onClick={reopen} className="btn-sec inline-flex items-center gap-1.5 px-3.5 py-2 text-12-5">
-        <RotateCcw size={14} aria-hidden /> เปิดใช้อีกครั้ง
-      </button>
+      <EditOnly>
+        <button type="button" onClick={reopen} className="btn-sec inline-flex items-center gap-1.5 px-3.5 py-2 text-12-5">
+          <RotateCcw size={14} aria-hidden /> เปิดใช้อีกครั้ง
+        </button>
+      </EditOnly>
     </div>
   );
 }
@@ -605,6 +612,7 @@ function RoomForm({
   const [recruit, setRecruit] = useState(room?.recruitRequested ?? false);
   const [remark, setRemark] = useState(room?.remark ?? "");
   const [busy, setBusy] = useState(false);
+  const canEdit = useCanEdit();
 
   /* แพล้นท์ที่เคยกรอก — แนะนำให้พิมพ์ตรงกัน */
   const plants = [...new Set(board.rooms.map((x) => x.room.plant).filter(Boolean))].sort((a, b) => a.localeCompare(b, "th"));
@@ -644,7 +652,7 @@ function RoomForm({
   const canRecruit = staying < Number(capacity);
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <fieldset disabled={!canEdit} className="flex min-w-0 flex-col gap-3.5">
       {!room ? (
         <SelectField
           id="room-apartment"
@@ -713,16 +721,18 @@ function RoomForm({
         <p className="text-12-5 text-mut">ห้องมีผู้พักเต็ม — แจ้งสรรหาได้เมื่อบันทึกย้ายออกแล้ว</p>
       )}
       <TextareaField id="room-remark" label="หมายเหตุ" optional value={remark} onChange={setRemark} rows={2} />
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={save}
-          disabled={busy}
-          className="btn-pri inline-flex items-center gap-1.5 px-4 py-2 text-13 disabled:opacity-45"
-        >
-          <Save size={14} aria-hidden /> {room ? "บันทึกรายละเอียด" : "เพิ่มห้อง"}
-        </button>
-      </div>
-    </div>
+      {canEdit ? (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={save}
+            disabled={busy}
+            className="btn-pri inline-flex items-center gap-1.5 px-4 py-2 text-13 disabled:opacity-45"
+          >
+            <Save size={14} aria-hidden /> {room ? "บันทึกรายละเอียด" : "เพิ่มห้อง"}
+          </button>
+        </div>
+      ) : null}
+    </fieldset>
   );
 }

@@ -1,7 +1,8 @@
 import { DataError } from "@/components/ui/data-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getDeskIdentity } from "@/lib/auth/session";
-import { canAccessMenu, getMenuScopes, getOrgTree } from "@/lib/menu-permissions";
+import type { AccessOverview } from "@/lib/access/overview";
+import { loadPageData } from "@/lib/page-data/fetch";
 
 import { PermissionsView } from "./_components/permissions-view";
 
@@ -11,36 +12,19 @@ export const metadata = { title: "กำหนดสิทธิ์" };
 export const dynamic = "force-dynamic";
 
 /**
- * กำหนดสิทธิ์การมองเห็นเมนู (`/desk/permissions`) — ค่าเริ่มต้น → ฝ่าย → แผนก (หน้าตาตาม mena-wms `/admin/users`)
- * ฝ่าย/แผนกมาจาก NCAC · สิทธิ์เก็บใน MongoDB `menu_permissions` (ดู `lib/menu-permissions.ts`)
+ * กำหนดสิทธิ์ (`/desk/permissions`) — ระดับรายหน้า ต่อทุกคน / ฝ่าย / แผนก / ช่วงระดับตำแหน่ง / พนักงาน
+ * สเปก `docs/features/2026-12-22-permissions-one-page.md`
  */
 export default async function PermissionsPage() {
-  const [identity, allowed] = await Promise.all([getDeskIdentity(), canAccessMenu("permissions")]);
-  // ถูกซ่อนเมนูนี้ = เข้าหน้านี้ไม่ได้ (เซิร์ฟเวอร์ก็ปฏิเสธการบันทึกอยู่แล้ว)
-  if (!allowed) return <EmptyState title="ไม่มีสิทธิ์เข้าหน้านี้" className="py-24" />;
-
-  let data: Awaited<ReturnType<typeof load>>;
+  const identity = await getDeskIdentity();
+  let data: AccessOverview | null;
   try {
-    data = await load();
+    data = await loadPageData("permissions");
   } catch (err) {
     const message = err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ";
     return <DataError title="โหลดการตั้งค่าสิทธิ์ไม่สำเร็จ" message={message} envKey="API_NCAC_URL / MONGO_URI" />;
   }
 
-  const myDepartment = identity.departmentId ? Number(identity.departmentId) : null;
-  const myDivision =
-    data.org.find((d) => d.departments.some((dep) => dep.id === myDepartment))?.id ?? null;
-
-  return (
-    <PermissionsView
-      org={data.org}
-      scopes={data.scopes}
-      me={{ departmentId: myDepartment, divisionId: myDivision || null }}
-    />
-  );
-}
-
-async function load() {
-  const [org, scopes] = await Promise.all([getOrgTree(), getMenuScopes()]);
-  return { org, scopes };
+  if (!data) return <EmptyState title="ไม่มีสิทธิ์เข้าหน้านี้" className="py-24" />;
+  return <PermissionsView data={data} myEmployeeId={identity.employeeId} />;
 }

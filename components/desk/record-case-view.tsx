@@ -12,6 +12,7 @@ import {
   Users,
 } from "lucide-react";
 
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import { PageHead } from "@/components/desk/page-head";
 import { RecordCaseDetail } from "@/components/desk/record-case-detail";
 import { RecordCaseForm } from "@/components/desk/record-case-form";
@@ -278,7 +279,7 @@ export function RecordCaseView({
           title="บันทึกเคส"
           subtitle="สมุดบันทึกเคสส่วนกลางของฝ่ายบุคคล — บันทึกเรื่องที่เกิดขึ้น ผู้เกี่ยวข้อง หลักฐาน และติดตามสถานะจนจบเรื่อง"
           actions={
-            <>
+            <EditOnly>
               <button
                 type="button"
                 onClick={() => setManagingCategories(true)}
@@ -295,7 +296,7 @@ export function RecordCaseView({
                 <Plus size={16} strokeWidth={2} aria-hidden />
                 บันทึกเคสใหม่
               </button>
-            </>
+            </EditOnly>
           }
         />
 

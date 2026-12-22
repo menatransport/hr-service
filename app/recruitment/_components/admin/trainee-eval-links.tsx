@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { Check, Copy, Download, Settings2 } from "lucide-react";
 
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import { ModalShell } from "@/components/ui/modal-shell";
 import { toastError } from "@/lib/swal";
 import type { TraineePerson } from "@/app/recruitment/_components/admin/trainee-daily-section";
@@ -60,10 +61,12 @@ export function TraineeEvalLinks({
       subtitle={
         <span className="flex flex-wrap items-center gap-x-2 text-12 text-mut">
           ลิงก์เดียวสำหรับทุกคน — คนขับเลือกชื่อตัวเอง
-          <button type="button" onClick={onEditForm} className="btn-ghost flex items-center gap-1 px-1.5 py-0.5 text-12">
-            <Settings2 size={12} aria-hidden />
-            ชุดคำถาม v{data.formVersion}
-          </button>
+          <EditOnly>
+            <button type="button" onClick={onEditForm} className="btn-ghost flex items-center gap-1 px-1.5 py-0.5 text-12">
+              <Settings2 size={12} aria-hidden />
+              ชุดคำถาม v{data.formVersion}
+            </button>
+          </EditOnly>
         </span>
       }
       onClose={onClose}

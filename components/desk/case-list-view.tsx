@@ -1,3 +1,4 @@
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import { CaseTable } from "@/components/desk/case-table";
 import { MasterButton } from "@/components/desk/master-modal";
 import { NewCaseButton } from "@/components/desk/new-case-modal";
@@ -31,9 +32,9 @@ export async function CaseListView({
           subtitle="ทุกเรื่องร้องเรียนที่ พจส. แจ้งเข้ามา"
           actions={
             <>
-              <MasterButton kind="type" autoOpen={manage === "type"} />
-              <MasterButton kind="cause" autoOpen={manage === "cause"} />
-              <NewCaseButton />
+              <EditOnly><MasterButton kind="type" autoOpen={manage === "type"} /></EditOnly>
+              <EditOnly><MasterButton kind="cause" autoOpen={manage === "cause"} /></EditOnly>
+              <EditOnly><NewCaseButton /></EditOnly>
             </>
           }
         />
@@ -49,9 +50,9 @@ export async function CaseListView({
         subtitle="คลิกที่แถวเพื่อเปิดรายละเอียดและดำเนินการ"
         actions={
           <>
-            <MasterButton kind="type" autoOpen={manage === "type"} />
-            <MasterButton kind="cause" autoOpen={manage === "cause"} />
-            <NewCaseButton />
+            <EditOnly><MasterButton kind="type" autoOpen={manage === "type"} /></EditOnly>
+            <EditOnly><MasterButton kind="cause" autoOpen={manage === "cause"} /></EditOnly>
+            <EditOnly><NewCaseButton /></EditOnly>
           </>
         }
       />
