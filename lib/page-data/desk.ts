@@ -14,6 +14,7 @@ import { PARKING_ADMIN, siteFromText } from "@/lib/parking/types";
 import { listRecordCases } from "@/lib/record-cases";
 import { listRecordCategories } from "@/lib/record-categories";
 import { DEFAULT_SURVEY_ID } from "@/lib/survey-forms";
+import { getAwardRoster } from "@/app/desk/(module)/driver-award/_lib/roster";
 
 /**
  * ตัวโหลดของหน้าเดสก์ + กรอบหน้า (14 ธ.ค. 2569) — รูปแบบเดียวกับ `loaders.ts` · ค่าที่คืนต้องผ่าน JSON ได้ครบ
@@ -143,4 +144,11 @@ export async function loadDriverLeave(q: URLSearchParams) {
 function thisMonth(): [number, number] {
   const now = new Date(Date.now() + 7 * 3600_000);
   return [now.getUTCFullYear(), now.getUTCMonth() + 1];
+}
+
+/** รางวัล พจส. — `/desk/driver-award` · รายชื่อจริงจากทะเบียน (ปฏิบัติงาน + รับรถแล้ว) · ผล KPI ยังสุ่มฝั่ง client
+ *  · สิทธิ์ล้มเหลวแล้วปฏิเสธ */
+export async function loadDriverAward() {
+  if (!(await canAccessMenuStrict("driver-award"))) return { allowed: false as const };
+  return { allowed: true as const, roster: await getAwardRoster() };
 }

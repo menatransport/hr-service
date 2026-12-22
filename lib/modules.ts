@@ -14,6 +14,7 @@ import {
   Inbox,
   LayoutGrid,
   ShieldCheck,
+  Trophy,
   Truck,
   UserPlus,
   UserRoundSearch,
@@ -156,6 +157,17 @@ export const MODULES: ModuleGroup[] = [
             defaultOff: true,
           },
         ],
+      },
+      {
+        /* Bew 21 ธ.ค. 2569 — หลังบ้านของ “เส้นทางสู่ฝัน” ในแอป MENA GO · KPI รายเดือน 7 ข้อ รอบ ม.ค.–ต.ค.
+           ผล KPI ยังเป็นตัวอย่าง (ยังไม่ต่อ ATMS / MENA NEXT / API ของฝ่ายต่าง ๆ) — เปิดเฉพาะแผนก Process Excellence ก่อน (Bew 22 ธ.ค. 2569) */
+        id: "driver-award",
+        label: "รางวัล พจส.",
+        desc: "KPI รายเดือน 7 ข้อ · สรุประดับรางวัลทั้งปี",
+        href: "/desk/driver-award",
+        section: "feedback",
+        icon: Trophy,
+        defaultOff: true,
       },
       {
         id: "new-hire",

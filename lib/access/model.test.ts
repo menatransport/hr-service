@@ -135,3 +135,13 @@ test("withGrant: ช่วงระดับของชั้นบนตั้
   const far: Grants = { "all|3": { cases: 2 }, "div:28": { cases: 0 } };
   assert.deepEqual(withGrant(far, ["dept:22", "div:28", "all"], "cases", 0), far);
 });
+
+test("รางวัล พจส.: ปิดเป็นค่าเริ่มต้น เห็นเฉพาะแผนกที่เปิดให้ และย้ายระบบแล้วสิทธิ์ยังเท่าเดิม", () => {
+  const scopes = { ...EMPTY_SCOPES, departments: { "29": { "driver-award": true } } };
+  assert.equal(legacyAllows(scopes, "driver-award", { departmentId: 29, divisionId: 17 }), true);
+  assert.equal(legacyAllows(scopes, "driver-award", { departmentId: 1, divisionId: 17 }), false);
+  const grants = grantsFromLegacy(scopes, new Map([[29, 17], [1, 17]]));
+  assert.equal(grants.all["driver-award"], undefined);
+  assert.equal(grants["dept:29"]["driver-award"], 1);
+  assert.equal(grants["dept:1"]?.["driver-award"], undefined);
+});

@@ -33,6 +33,7 @@ const GROUPS: [string, Omit<AccessPage, "group">[]][] = [
     [
       page("cases", "แจ้งข้อร้องเรียน", EDIT, "/desk/cases"),
       page("driver-leave", "จองวันลา พจส.", [0, 1, 3], "/desk/driver-leave"),
+      page("driver-award", "รางวัล พจส.", VIEW, "/desk/driver-award"),
       page("recruitment-home", "หน้ารวมงานสรรหา", VIEW, "/recruitment/admin$"),
       page("onboarding", "ติดตามพนักงานใหม่", EDIT, "/recruitment/admin/onboarding", "/recruitment/admin/trainees", "/recruitment/admin/requisitions"),
       page("candidates", "ผู้สมัคร", EDIT, "/recruitment/admin/candidates"),
