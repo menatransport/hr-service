@@ -1,5 +1,5 @@
 import type { OrgDivision } from "../menu-permissions";
-import { BANDS, bandOverrides, effectiveLevel, keyChain, lookup, type Band, type GrantChange, type Grants, type Subject } from "./model";
+import { BANDS, effectiveLevel, keyChain, lookup, type Band, type GrantChange, type Grants, type Subject } from "./model";
 import { ACCESS_PAGES, type AccessPage, type Level } from "./pages";
 import type { PersonRow } from "./store";
 
@@ -75,20 +75,6 @@ export class Directory {
           (kind === "dept" && p.departmentId === Number(id)) ||
           (kind === "div" && this.divisionOf(p.departmentId) === Number(id))),
     );
-  }
-
-  /** ที่ได้ระดับต่างจากหน่วยนี้: หน่วย/ช่วงระดับ/คนข้างใต้ที่ตั้งเอง + ช่วงระดับของชั้นบนที่ยังมีผลกับคนในหน่วย */
-  exceptions(grants: Grants, key: string, pageId: string): { key: string; level: Level }[] {
-    const own = this.chain(key);
-    const under = Object.entries(grants).flatMap(([other, row]) => {
-      const level = row[pageId];
-      if (level === undefined || other === key) return [];
-      const at = this.chain(other).indexOf(key);
-      /* อยู่ใต้หน่วยนี้ = คีย์นี้อยู่ในลำดับของเขา */
-      return at > 0 && !own.includes(other) ? [{ key: other, level }] : [];
-    });
-    if (/^emp:|\|/.test(key)) return under;
-    return [...under, ...bandOverrides(grants, own, pageId).filter((e) => !e.key.startsWith(`${key}|`))];
   }
 }
 

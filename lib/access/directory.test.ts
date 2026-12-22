@@ -29,14 +29,6 @@ test("จำนวนคนในหน่วย", () => {
   assert.deepEqual(["all", "div:28", "dept:22", "dept:22|3", "emp:C"].map((k) => dir.members(k).length), [4, 3, 2, 1, 1]);
 });
 
-test("ข้อยกเว้นใต้หน่วย: ช่วงระดับ แผนก คน — ไม่นับหน่วยอื่น", () => {
-  const g: Grants = { "div:28": { cases: 1 }, "div:28|3": { cases: 2 }, "dept:22": { cases: 0 }, "emp:C": { cases: 2 }, "emp:D": { cases: 2 }, "dept:9": { cases: 2 } };
-  assert.deepEqual(dir.exceptions(g, "div:28", "cases").map((e) => e.key), ["div:28|3", "dept:22", "emp:C"]);
-  assert.deepEqual(dir.exceptions(g, "dept:22", "cases"), []);
-  /* แผนกที่ยังไม่ตั้งเอง: ช่วงระดับของฝ่ายมีผลกับคนในแผนก ต้องบอก */
-  assert.deepEqual(dir.exceptions(g, "dept:23", "cases").map((e) => e.key), ["emp:C", "div:28|3"]);
-});
-
 test("ใครเข้าได้ · รายการแก้ · จำนวนคนที่เปลี่ยนจริง", () => {
   const saved: Grants = { "div:28": { cases: 1 } };
   const draft: Grants = { "div:28": { cases: 1 }, "dept:22": { cases: 2 }, "dept:9": { trucks: 1 } };

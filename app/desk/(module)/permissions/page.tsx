@@ -12,7 +12,7 @@ export const metadata = { title: "กำหนดสิทธิ์" };
 export const dynamic = "force-dynamic";
 
 /**
- * กำหนดสิทธิ์ (`/desk/permissions`) — ระดับรายหน้า ต่อทุกคน / ฝ่าย / แผนก / ช่วงระดับตำแหน่ง / พนักงาน
+ * กำหนดสิทธิ์ (`/desk/permissions`) — ระดับรายหน้า ต่อทุกคน / ฝ่าย / แผนก / พนักงาน
  * สเปก `docs/features/2026-12-22-permissions-one-page.md`
  */
 export default async function PermissionsPage() {

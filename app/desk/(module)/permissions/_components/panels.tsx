@@ -28,7 +28,7 @@ function Row({ title, sub, value, action }: { title: string; sub: string; value:
 
 const Empty = ({ children }: { children: React.ReactNode }) => <p className="py-10 text-center text-13 text-mut">{children}</p>;
 
-/** ใครเข้าหน้านี้ได้ — รวมตามแผนก × ระดับ · “เปิด” พาไปตั้งค่าหน่วยนั้น */
+/** ใครเข้าหน้านี้ได้ — รวมตามแผนก × ระดับ · “เปิด” พาไปแถวของหน่วยนั้นในตาราง */
 export function AudiencePanel({
   dir,
   page,
@@ -42,7 +42,7 @@ export function AudiencePanel({
   audience: { person: PersonRow; level: Level }[];
   /** รหัสพนักงานที่ตั้งหน้านี้ไว้เฉพาะคน */
   personal: ReadonlySet<string>;
-  onOpen: (sel: string, band: string) => void;
+  onOpen: (key: string) => void;
   onClose: () => void;
 }) {
   const groups = new Map<string, { departmentId: number | null; level: Level; people: PersonRow[] }>();
@@ -53,8 +53,8 @@ export function AudiencePanel({
     g.people.push(person);
     groups.set(key, g);
   }
-  const open = (label: string, sel: string, band = "") => (
-    <button type="button" onClick={() => onOpen(sel, band)} aria-label={`เปิดสิทธิ์ ${label}`} className="btn-sec flex-none px-3.5 py-2 text-13">
+  const open = (label: string, key: string) => (
+    <button type="button" onClick={() => onOpen(key)} aria-label={`เปิดสิทธิ์ ${label}`} className="btn-sec flex-none px-3.5 py-2 text-13">
       เปิด
     </button>
   );
@@ -73,7 +73,7 @@ export function AudiencePanel({
                 title={name}
                 sub={`${whole ? "ทุกระดับ" : bands.map((b) => BANDS[b - 1].label).join(", ")} · ${g.people.length} คน`}
                 value={LEVEL_LABEL[g.level]}
-                action={open(name, g.departmentId === null ? "all" : `dept:${g.departmentId}`, !whole && bands.length === 1 ? String(bands[0]) : "")}
+                action={open(name, g.departmentId === null ? "all" : `dept:${g.departmentId}`)}
               />
             );
           })}
