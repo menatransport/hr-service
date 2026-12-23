@@ -31,7 +31,8 @@ import {
 } from "@/components/ui/field";
 import { todayInBangkok } from "@/lib/record-case-flow";
 import { ModalShell } from "@/components/ui/modal-shell";
-import { ReservePrompt, loadOptions } from "@/app/recruitment/_components/admin/reserve-prompt";
+import { loadOptions } from "@/app/recruitment/_components/admin/options-cache";
+import { ReservePrompt } from "@/app/recruitment/_components/admin/reserve-prompt";
 import { RECRUIT_SITE_BRANCHES, type RecruitSite } from "@/app/recruitment/_lib/sites";
 import type { RequisitionOptions } from "@/app/recruitment/_lib/requisitions/options";
 import { daysUntil, formatPhone, thaiDate } from "@/app/recruitment/_lib/form";

@@ -5,7 +5,7 @@ import { Bookmark, Loader2 } from "lucide-react";
 
 import { SelectField, TextField, type SelectGroupOption } from "@/components/ui/field";
 import { ModalShell } from "@/components/ui/modal-shell";
-import { requestJson } from "@/lib/http";
+import { loadOptions } from "@/app/recruitment/_components/admin/options-cache";
 import { groupCustomers, groupPlants } from "@/app/recruitment/_components/admin/requisition-form";
 import type { RequisitionOptions } from "@/app/recruitment/_lib/requisitions/options";
 import { OTHER } from "@/app/recruitment/_lib/requisitions/types";
@@ -18,17 +18,6 @@ import { RESERVE_TEXT_MAX, type ApplicationSummary } from "@/app/recruitment/_li
  * · ไม่อยู่ในรายการ = “อื่นๆ (ระบุเอง)” · อ่านรายการไม่ได้ = พิมพ์เอง
  * · ยังไม่เคยสำรอง = เติมลูกค้า/แพล้นท์ที่ผูกไว้จากคอลัมน์สนใจงานเขตให้ก่อน (Bew 3 ธ.ค. 2569)
  */
-
-let cached: Promise<RequisitionOptions> | null = null;
-export function loadOptions(): Promise<RequisitionOptions> {
-  cached ??= requestJson<RequisitionOptions>("/api/recruitment/requisitions/options", {}, "โหลดรายชื่อลูกค้าไม่สำเร็จ").catch(
-    (err) => {
-      cached = null;
-      throw err;
-    },
-  );
-  return cached;
-}
 
 /** ค่าที่ตั้งไว้แล้ว → ค่าในดรอปดาวน์ · ไม่อยู่ในรายการ = “อื่นๆ” + ช่องพิมพ์ */
 function splitPicked(value: string, known: string[]): [string, string] {

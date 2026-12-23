@@ -602,7 +602,7 @@ export function OnboardingView({
   /* ตัวเลือกฟอร์ม (~360 KB) ไม่มากับหน้า — โหลดตอนกดปุ่มขออัตรา/เพิ่มอัตราครั้งแรก */
   const [loadedOptions, setLoadedOptions] = useState<RequisitionOptions | null>(null);
   const [loadingOptions, setLoadingOptions] = useState(false);
-  const formOptions = options ?? loadedOptions;
+  const formOptions = loadedOptions ?? options;
   const [cancelling, setCancelling] = useState<Requisition | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [viewing, setViewing] = useState(initialOpen);
@@ -1143,6 +1143,7 @@ export function OnboardingView({
       {creating && formOptions ? (
         <RequisitionForm
           options={formOptions}
+          onOptions={setLoadedOptions}
           branches={formBranches}
           onClose={() => setCreating(false)}
           onCreated={(created) =>

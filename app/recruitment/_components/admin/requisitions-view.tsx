@@ -261,7 +261,7 @@ export function RequisitionsView({
   tabs,
   rows,
   setRows,
-  options,
+  options: initialOptions,
   onOpenCandidate,
 }: {
   /** หัวเรื่องของทั้งหน้า — ตัวเดียวกับที่แท็บผู้สมัครใช้ ไม่ใช่ชื่อแท็บ */
@@ -281,6 +281,7 @@ export function RequisitionsView({
   /** ค้นทุกคอลัมน์ในแถวพร้อมกัน — เลขที่ ลูกค้า ตำแหน่ง ชื่อผู้สมัคร ครูฝึก ฯลฯ */
   const [query, setQuery] = useState("");
   const [creating, setCreating] = useState(false);
+  const [options, setOptions] = useState(initialOptions);
   const [busyId, setBusyId] = useState<string | null>(null);
   /** แถวที่กำลังเลือกเหตุผลยกเลิก (ไอคอนถังขยะ) */
   const [cancelling, setCancelling] = useState<Requisition | null>(null);
@@ -802,6 +803,7 @@ export function RequisitionsView({
       {creating ? (
         <RequisitionForm
           options={options}
+          onOptions={setOptions}
           onClose={() => setCreating(false)}
           /* ต่อหัวรายการเองแทนการโหลดหน้าใหม่ — คำขอที่เพิ่งสร้างคือสิ่งที่ผู้ใช้
              กำลังมองหา ต้องเห็นทันทีโดยไม่ต้องรอหน้าโหลดรอบสอง */

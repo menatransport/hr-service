@@ -6,6 +6,8 @@ import {
   fullNameOf,
   readApplicationsWithSnapshot,
 } from "@/app/recruitment/_lib/applications";
+import { withCustomPlants, type CustomPlant } from "./custom-plants";
+import { listCustomPlants } from "./custom-plants-store";
 import { LINKABLE_STATUSES } from "./types";
 import { getRepairStatuses, type RepairStatus } from "./repair-status";
 
@@ -52,6 +54,8 @@ export interface RegistryPlant {
   plant: string;
   position: string;
   count: number;
+  /** มาจาก `customPlants` */
+  custom?: true;
 }
 
 /**
@@ -77,12 +81,14 @@ export interface RequisitionOptions {
   resignedDrivers?: DriverOption[];
   vehicles: VehicleOption[];
   /** แพล้นท์ทั้งหมด = จากรถ ETL ∪ `recentPlants` */
-  plants: PickOption[];
+  plants: (PickOption & { custom?: true })[];
   /**
    * ลูกค้า·แพล้นท์ลาดกระบังที่มีรถวิ่งใน `RECENT_PLANT_DAYS` วันล่าสุด (ATMS) — เติมแพล้นท์ที่วันนี้ไม่มีรถประจำ
    * (เช่น สาธุประดิษฐ์) ให้ยังเลือกได้ · `branch` = ลาดกระบังเสมอ (ATMS มีแต่รถโม่ลาดกระบัง)
    */
-  recentPlants: { customer: string; plant: string; branch: string }[];
+  recentPlants: { customer: string; plant: string; branch: string; custom?: true }[];
+  /** แพล้นท์ที่เพิ่มเอง — รวมเข้า `plants` · `recentPlants` · `registryPlants` แล้วด้วย `withCustomPlants()` */
+  customPlants?: CustomPlant[];
   /** ใบสมัครที่ผูกกับอัตราได้ — ทุกสถานะยกเว้นยกเลิก (ดู `LINKABLE_STATUSES`) */
   candidates: PickOption[];
   /** ทะเบียน → สถานะซ่อมปัจจุบัน **เฉพาะคันที่ไม่ปกติ** (ดู `repair-status.ts`) */
@@ -362,7 +368,7 @@ export async function loadRegistryPlants(): Promise<RegistryPlant[]> {
  * โหลดหน้าฟรี ๆ · ชุดที่พังไม่ลากชุดที่เหลือลงไปด้วย (`allSettled`)
  */
 export async function getRequisitionOptions(): Promise<RequisitionOptions> {
-  const [drivers, resignedDrivers, vehicles, candidates, repairs, branchCustomers, registryPlants, recent] = await Promise.allSettled([
+  const [drivers, resignedDrivers, vehicles, candidates, repairs, branchCustomers, registryPlants, recent, custom] = await Promise.allSettled([
     loadDrivers(),
     loadDrivers({ resigned: true }),
     loadVehicles(),
@@ -371,6 +377,7 @@ export async function getRequisitionOptions(): Promise<RequisitionOptions> {
     loadBranchCustomers(),
     loadRegistryPlants(),
     loadRecentPlants(),
+    listCustomPlants(),
   ]);
   /* อ่าน ATMS ไม่ได้ = ใช้แค่แพล้นท์จาก ETL เหมือนเดิม ไม่ต้องขึ้นแถบเตือน */
   const recentPlants = recent.status === "fulfilled" ? recent.value : [];
@@ -385,7 +392,9 @@ export async function getRequisitionOptions(): Promise<RequisitionOptions> {
   if (candidates.status === "rejected") failed.push("รายชื่อผู้สมัคร");
   if (branchCustomers.status === "rejected") failed.push("ลูกค้าสระบุรี/บางปะกง (ทะเบียนประวัติ พจส.)");
 
-  return {
+  if (custom.status === "rejected") failed.push("แพล้นท์ที่เพิ่มเอง");
+
+  const options: RequisitionOptions = {
     ...EMPTY,
     drivers: drivers.status === "fulfilled" ? drivers.value : [],
     /* อ่านไม่ได้ = ช่องแทนใครมีแค่คนที่ยังทำงานอยู่ ไม่ต้องขึ้นแถบเตือน */
@@ -402,6 +411,7 @@ export async function getRequisitionOptions(): Promise<RequisitionOptions> {
     registryPlants: registryPlants.status === "fulfilled" ? registryPlants.value : [],
     failed,
   };
+  return withCustomPlants(options, custom.status === "fulfilled" ? custom.value : []);
 }
 
 /**

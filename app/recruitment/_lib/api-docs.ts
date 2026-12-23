@@ -52,11 +52,18 @@ export interface ApiGroup {
 /** พาธที่อยู่ในขอบเขตเอกสาร — `check_api_docs.mjs` อ่านรายการนี้ไปเทียบกับ route จริง */
 export const API_DOCS_SCOPE = ["/api/auth/", "/api/api-keys", "/api/recruitment/", "/api/drivers", "/api/uploads"];
 
-export const API_DOCS_VERSION = "6.0.0";
-export const API_DOCS_UPDATED = "2026-12-15";
+export const API_DOCS_VERSION = "6.1.0";
+export const API_DOCS_UPDATED = "2026-12-23";
 
 /** ใหม่สุดอยู่บน · เวอร์ชัน: ต่อท้ายเส้นใหม่/ฟิลด์ใหม่ = minor · เปลี่ยนรูปแบบที่ของเดิมพัง = major */
 export const API_CHANGELOG: { date: string; version: string; changes: string[] }[] = [
+  {
+    date: "2026-12-23",
+    version: "6.1.0",
+    changes: [
+      "เพิ่มแพล้นท์เองได้ — `POST /api/recruitment/requisitions/plants` · `PATCH/DELETE /api/recruitment/requisitions/plants/{id}` · `GET /api/recruitment/requisitions/options` เพิ่ม `customPlants[]` (รวมใน `plants` แล้ว)",
+    ],
+  },
   {
     date: "2026-12-15",
     version: "6.0.0",
@@ -977,7 +984,41 @@ export const API_GROUPS: ApiGroup[] = [
         access: "login",
         params: [],
         response:
-          "{ drivers: [{ value, label, vehicle?, branch? }], vehicles: [{ value, label, plate?, brand?, type?, plant?, branch?, customer?, position? }], plants: [{ value, label }], candidates: [{ value, label }], repairs: { [vehicleCode]: RepairStatus }, failed: string[], branchCustomers: { [branch]: string[] } }",
+          "{ drivers: [{ value, label, vehicle?, branch? }], vehicles: [{ value, label, plate?, brand?, type?, plant?, branch?, customer?, position? }], plants: [{ value, label }], candidates: [{ value, label }], repairs: { [vehicleCode]: RepairStatus }, failed: string[], branchCustomers: { [branch]: string[] }, customPlants: CustomPlant[] }",
+      },
+      {
+        method: "POST",
+        path: "/api/recruitment/requisitions/plants",
+        summary: "เพิ่มแพล้นท์เอง",
+        description: "สำหรับแพล้นท์ที่ ATMS/ทะเบียน พจส. ยังไม่มี · ขึ้นในตัวเลือกของสาขาและลูกค้านั้นทันที",
+        access: "login",
+        params: [
+          { name: "branch / customer / plant", in: "body", type: "string", required: true, desc: "สาขา · ลูกค้า · ชื่อแพล้นท์ (ไม่เกิน 80 ตัวอักษร)" },
+        ],
+        response: "CustomPlant { id, branch, customer, plant }",
+        errors: [{ status: 400, when: "กรอกไม่ครบ · มีแพล้นท์นี้ของลูกค้านี้อยู่แล้ว" }],
+      },
+      {
+        method: "PATCH",
+        path: "/api/recruitment/requisitions/plants/{id}",
+        summary: "แก้แพล้นท์ที่เพิ่มเอง",
+        description: "แก้เฉพาะตัวเลือก คำขอที่บันทึกไปแล้วยังเป็นชื่อเดิม",
+        access: "login",
+        params: [
+          { name: "id", in: "path", type: "string", required: true, desc: "รหัสแพล้นท์" },
+          { name: "branch / customer / plant", in: "body", type: "string", required: true, desc: "ส่งครบทั้งสามช่อง" },
+        ],
+        response: "CustomPlant",
+        errors: [{ status: 400, when: "กรอกไม่ครบ · ชื่อซ้ำ · ไม่พบแพล้นท์" }],
+      },
+      {
+        method: "DELETE",
+        path: "/api/recruitment/requisitions/plants/{id}",
+        summary: "ลบแพล้นท์ที่เพิ่มเอง",
+        description: "หายจากตัวเลือก คำขอที่บันทึกไปแล้วยังแสดงชื่อเดิม",
+        access: "login",
+        params: [{ name: "id", in: "path", type: "string", required: true, desc: "รหัสแพล้นท์" }],
+        response: "{ deleted: true }",
       },
       {
         method: "GET",

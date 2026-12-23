@@ -8,12 +8,14 @@ import {
   Minus,
   Plus,
   Repeat2,
+  Settings2,
   Sparkles,
   Truck,
   UserRoundPlus,
 } from "lucide-react";
 
 import { useDeskIdentity } from "@/components/auth/identity-provider";
+import { EditOnly } from "@/components/auth/menu-access-provider";
 import {
   DateField,
   SelectField,
@@ -41,6 +43,9 @@ import {
   type HireType,
   type Requisition,
 } from "@/app/recruitment/_lib/requisitions/types";
+import { withCustomPlants } from "@/app/recruitment/_lib/requisitions/custom-plants";
+import { CustomPlantsDialog } from "@/app/recruitment/_components/admin/custom-plants-dialog";
+import { resetOptions } from "@/app/recruitment/_components/admin/options-cache";
 import { RepairBadge } from "@/app/recruitment/_components/admin/repair-badge";
 import { driverOptionsForSite } from "@/app/recruitment/_components/admin/driver-groups";
 import {
@@ -81,6 +86,7 @@ export function RequisitionForm({
   branches = BRANCHES,
   onClose,
   onCreated,
+  onOptions,
 }: {
   options: RequisitionOptions;
   /** สาขาที่เลือกได้ — หน้าผู้สมัครส่งตามแท็บสาขาที่เปิดอยู่ (Bew 11 พ.ย. 2569) · มีตัวเดียว = เลือกไว้ให้ */
@@ -88,6 +94,8 @@ export function RequisitionForm({
   onClose: () => void;
   /** คำขอที่เพิ่งสร้าง — ตารางเอาไปต่อหัวรายการเองโดยไม่ต้องโหลดหน้าใหม่ */
   onCreated: (created: Requisition[]) => void;
+  /** ตัวเลือกหลังเพิ่ม/แก้แพล้นท์ — หน้าแม่เก็บไว้ใช้รอบถัดไป */
+  onOptions: (next: RequisitionOptions) => void;
 }) {
   const me = useDeskIdentity();
 
@@ -99,6 +107,7 @@ export function RequisitionForm({
   const [customerOther, setCustomerOther] = useState("");
   const [plant, setPlant] = useState("");
   const [plantOther, setPlantOther] = useState("");
+  const [managingPlants, setManagingPlants] = useState(false);
 
   const [hireType, setHireType] = useState<HireType>("replace");
   const [replaceDrivercode, setReplaceDrivercode] = useState("");
@@ -597,6 +606,30 @@ export function RequisitionForm({
             onChange={setRequestedOn}
           />
         </div>
+        <EditOnly>
+          <button
+            type="button"
+            onClick={() => setManagingPlants(true)}
+            className="flex items-center gap-1.5 self-start text-12-5 text-primary hover:underline"
+          >
+            <Settings2 size={14} aria-hidden />
+            ไม่มีแพล้นท์ที่ต้องการ? เพิ่ม / แก้ไขชื่อแพล้นท์
+          </button>
+        </EditOnly>
+        {managingPlants ? (
+          <CustomPlantsDialog
+            options={options}
+            branches={branches}
+            initialBranch={branch}
+            initialCustomer={customer === OTHER ? "" : customer}
+            onChange={(next) => {
+              onOptions(withCustomPlants(options, next));
+              resetOptions();
+            }}
+            onRenamed={(from, to) => setPlant((cur) => (cur === from ? to : cur))}
+            onClose={() => setManagingPlants(false)}
+          />
+        ) : null}
       </Section>
 
       <Section
