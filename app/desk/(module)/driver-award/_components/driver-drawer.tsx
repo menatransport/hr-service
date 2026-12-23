@@ -103,14 +103,26 @@ export function DriverDrawer({
               return (
                 <li key={k.no} className="flex items-start gap-2.5 py-2">
                   <KpiCell mark={x} />
-                  <span className="flex min-w-0 flex-1 flex-col leading-snug">
+                  <div className="flex min-w-0 flex-1 flex-col leading-snug">
                     <span className="text-13 font-medium">
                       {k.no}. {k.title}
                     </span>
-                    <span className={`text-12 ${x === "fail" ? s.fail : x === "pending" ? s.wait : "text-mut"}`}>
-                      {x === "fail" ? (m.notes?.[i] ?? "ไม่ผ่าน") : x === "pending" ? `รอข้อมูลจาก ${k.source[d.site]}` : k.detail}
-                    </span>
-                  </span>
+                    {x !== "pass" ? (
+                      <span className={`text-12 ${x === "fail" ? s.fail : s.wait}`}>
+                        {x === "fail" ? (m.notes?.[i] ?? "ไม่ผ่าน") : `รอข้อมูลจาก ${k.source[d.site]}`}
+                      </span>
+                    ) : null}
+                    {k.subs.length === 1 ? (
+                      <span className="text-12 text-mut">{k.subs[0]}</span>
+                    ) : (
+                      <details className="text-12 text-mut">
+                        <summary className="w-fit cursor-pointer py-1 hover:text-primary">เกณฑ์ {k.subs.length} ข้อย่อย</summary>
+                        <ul className="flex list-disc flex-col gap-0.5 pb-1 pl-4">
+                          {k.subs.map((t) => <li key={t}>{t}</li>)}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
                 </li>
               );
             })}

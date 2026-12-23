@@ -49,13 +49,15 @@ export function CriteriaDrawer({ initialSite, year, onClose }: { initialSite: Aw
           {KPIS.map((k) => (
             <li key={k.no} className="flex gap-3 py-2.5 leading-normal">
               <span className="w-4 flex-none text-13-5 font-semibold text-primary tabular-nums">{k.no}</span>
-              <span className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1">
                 <span className="block text-13-5 font-semibold">{k.title}</span>
-                <span className="block text-12 text-mut">{k.detail}</span>
+                <ul className="my-1 flex list-disc flex-col gap-0.5 pl-4 text-13 marker:text-mut">
+                  {k.subs.map((x) => <li key={x}>{x}</li>)}
+                </ul>
                 <span className="block text-12 text-mut">
                   ข้อมูลจาก {k.source[site]}{k.source.auto ? " (อัตโนมัติ)" : ""} · ส่งภายในวันที่ {k.dueDay} เดือนถัดไป
                 </span>
-              </span>
+              </div>
             </li>
           ))}
         </ol>
