@@ -1,8 +1,8 @@
 /**
- * รางวัล พจส. 2569 — เกณฑ์ + ตรรกะคำนวณ + ข้อมูลตัวอย่าง
+ * รางวัล พจส. — เกณฑ์ + ตรรกะคำนวณ + ข้อมูลตัวอย่าง
  *
  * ที่มาเกณฑ์: driver-kpi.xlsx (ชีต ลาดกระบัง · สระบุรี + บางประกง) — KPI รายเดือน 7 ข้อ × 1 คะแนน
- * รอบ 1 ม.ค. – 31 ต.ค. 2569 (10 เดือน) · เดือนที่ได้ 7/7 นับเป็น 1 เดือน · ระดับตามจำนวนเดือน
+ * รอบ 1 ม.ค. – 31 ต.ค. ของทุกปี (10 เดือน) เริ่มปีแรก 2569 · เดือนที่ได้ 7/7 นับเป็น 1 เดือน · ระดับตามจำนวนเดือน
  *
  * **ตอนนี้เป็น mock ทั้งหมด** (Bew 21 ธ.ค. 2569 — ข้อ 1 ← ATMS, ข้อ 4 ← MENA NEXT, ข้อ 2,3,5,6,7 ← API
  * ของแต่ละฝ่าย จะต่อทีหลัง) · รูปของ `AwardData` คือรูปที่ loader จริงควรส่งมา แอป MENA GO
@@ -15,7 +15,18 @@ export type AwardSite = "lkb" | "sbp";
 export type KpiMark = "pass" | "fail" | "pending";
 export type TierKey = "gold" | "silver" | "bronze" | "rising";
 
-export const AWARD_YEAR = 2569;
+/** ปีแรกของโครงการ (พ.ศ. · Bew 23 ธ.ค. 2569) */
+const FIRST_YEAR = 2569;
+
+/** ปีปัจจุบัน (พ.ศ. เวลาไทย) — ก่อนถึงปีแรกของโครงการใช้ปีแรก */
+export function currentAwardYear(now = new Date()): number {
+  const ce = new Date(now.getTime() + 7 * 3600_000).getUTCFullYear();
+  return Math.max(FIRST_YEAR, ce + 543);
+}
+
+/** ปีที่เลือกดูได้ ใหม่สุดก่อน — 2569 ถึงปีปัจจุบัน เพิ่มเองเมื่อขึ้นปีใหม่ */
+export const awardYears = (current = currentAwardYear()) =>
+  Array.from({ length: current - FIRST_YEAR + 1 }, (_, i) => current - i);
 
 export const SITES: { id: AwardSite; label: string; sub: string; branches: string[] }[] = [
   { id: "lkb", label: "ลาดกระบัง", sub: "Mixer", branches: ["ลาดกระบัง"] },
@@ -75,15 +86,15 @@ export const TIERS: AwardTier[] = [
 export const LEAVE_LIMIT = 23;
 
 /** คุณสมบัติทั้งปี — ข้อที่ระบบเช็กได้จากตัวเลขมี `check` */
-export const QUALIFICATIONS = [
+export const qualifications = (year: number) => [
   "ผ่าน KPI รายเดือนครบ 7 ข้อ ตามจำนวนเดือนของระดับรางวัล",
   "ขับขี่ปลอดภัยทั้งปี ไม่มีอุบัติเหตุที่เป็นฝ่ายผิด",
   `ลางานทุกประเภทรวมไม่เกิน ${LEAVE_LIMIT} วัน`,
-  "ไม่ได้รับหนังสือเตือนใด ๆ ตั้งแต่ 1 ม.ค. 2569",
+  `ไม่ได้รับหนังสือเตือนใด ๆ ตั้งแต่ 1 ม.ค. ${year}`,
   "ใช้น้ำมันไม่เกินเรตตลอดปี",
   "ซื่อสัตย์ ไม่มีพฤติกรรมทุจริต",
   "เป็นพนักงานประจำของบริษัท",
-  "ดาวรุ่งพุ่งแรง: เฉพาะ พจส. ที่เริ่มงานตั้งแต่ 1 ม.ค. 2569",
+  `ดาวรุ่งพุ่งแรง: เฉพาะ พจส. ที่เริ่มงานตั้งแต่ 1 ม.ค. ${year}`,
   "รักษาคุณสมบัติจนถึงวันรับรางวัล (ลาออกก่อน = หมดสิทธิ์ · ย้ายสาขา = นับต่อ)",
 ];
 
@@ -151,6 +162,20 @@ export interface DriverSummary {
   /** อีกกี่เดือนถึงระดับที่ลุ้นได้สูงสุด */
   needMore: number;
   disqualifiers: string[];
+}
+
+/** ยังลุ้นอยู่ = ยังมีเดือนรอผล และผลนั้นยังพาไปถึงระดับรางวัลได้ */
+export const inContention = ({ standing: st }: DriverSummary) => st.kind === "tier" && !st.final;
+
+/**
+ * ระดับที่ได้แล้วจากเดือนที่ผ่านจริง ไม่รวมเดือนที่รอผล — ลุ้นทองแต่ผ่าน 9 เดือน = เหรียญเงิน (Bew 23 ธ.ค. 2569)
+ * · null = ยังไม่มีสิทธิ์ระดับไหน
+ */
+export function securedSummary(d: AwardDriver): DriverSummary | null {
+  const sum = summarize(d);
+  if (sum.standing.kind !== "tier") return null;
+  const tier = TIERS.find((t) => (!t.newOnly || d.isNew) && sum.passed >= t.months);
+  return tier ? { ...sum, standing: { kind: "tier", tier, final: true }, needMore: 0 } : null;
 }
 
 /** เหตุหมดสิทธิ์ทั้งปีจากตัวเลข — ข้อที่ต้องคนตัดสิน (ทุจริต ฯลฯ) HR ใส่เองตอนต่อของจริง */
@@ -288,14 +313,11 @@ function rosterDriver(p: AwardRosterDriver, year: number, latest: number, closed
   };
 }
 
-/** ปีที่เลือกดูได้ ใหม่สุดก่อน (พ.ศ.) */
-export const AWARD_YEARS = [AWARD_YEAR, AWARD_YEAR - 1, AWARD_YEAR - 2];
-
 /** ข้อมูลปีหนึ่งจากรายชื่อจริง — ปีปัจจุบัน: ผล ม.ค.–ก.ย. เผยแพร่แล้ว · ต.ค. ยังรอข้อ 4 กับข้อ 7 บางคน
  *  ปีก่อน ๆ ปิดแล้ว เผยแพร่ครบทุกเดือน ไม่มีข้อที่รอผล */
-export function awardData(roster: AwardRosterDriver[], year: number = AWARD_YEAR): AwardData {
+export function awardData(roster: AwardRosterDriver[], year: number): AwardData {
   const latest = MONTHS.length - 1;
-  const closed = year < AWARD_YEAR;
+  const closed = year < currentAwardYear();
   const drivers = roster
     .map((p) => rosterDriver(p, year, latest, closed))
     .filter((d): d is AwardDriver => Boolean(d));

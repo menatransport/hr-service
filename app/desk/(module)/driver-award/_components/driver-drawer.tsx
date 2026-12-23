@@ -8,42 +8,46 @@ import { Drawer, DrawerSection } from "@/components/ui/drawer";
 import { PhotoPreview } from "@/components/ui/photo-preview";
 
 import { KPIS, LEAVE_LIMIT, MONTHS, baht, monthState, summarize, type AwardDriver } from "../_lib/award";
-import { MARK_LABEL, MarkDot, NongGo, StandingChip } from "./art";
-import { profileHref } from "./driver-cell";
+import { KpiCell, MARK_LABEL, MonthCell, StandingName, avatarTint, monthText, noResultText, standingTone, tone } from "./art";
+import { profileHref } from "./award-table";
+import s from "./award.module.css";
 
 /**
  * แผงขวาของ พจส. หนึ่งคน — เส้นทาง 10 เดือน (กดเดือนเพื่อดูผล 7 ข้อ) + คุณสมบัติทั้งปี
- * · ข้อความน้องโกเป็นประโยคเดียวกับที่แอป MENA GO บอกคนขับ
+ * · กล่องข้อความเป็นประโยคเดียวกับที่แอป MENA GO บอกคนขับ
  */
 export function DriverDrawer({
   driver: d,
   initialMonth,
+  published,
   onClose,
 }: {
   driver: AwardDriver;
   initialMonth: number;
+  published: number;
   onClose: () => void;
 }) {
   const [month, setMonth] = useState(initialMonth);
   const sum = summarize(d);
-  const s = sum.standing;
+  const award = sum.standing;
   const first = d.name.split(" ")[0];
 
   const say =
-    s.kind === "out"
-      ? `พี่${first} ปีนี้หมดสิทธิ์รางวัล (${s.reason}) ปีหน้าเริ่มใหม่ด้วยกันนะครับ`
-      : s.kind === "none"
+    award.kind === "out"
+      ? `พี่${first} ปีนี้หมดสิทธิ์รางวัล (${award.reason}) ปีหน้าเริ่มใหม่ด้วยกันนะครับ`
+      : award.kind === "none"
         ? `พี่${first} ผ่านมาแล้ว ${sum.passed} เดือน ปีนี้ยังไม่ถึงเกณฑ์ แต่ทุกเดือนยังนับครับ`
-        : s.final
-          ? `เย้! พี่${first} ได้${s.tier.label} ${baht(s.tier.amount)} บาทครับ`
-          : `พี่${first} ผ่านมาแล้ว ${sum.passed} เดือน! ผ่านอีก ${sum.needMore} เดือน ได้${s.tier.label} ${baht(s.tier.amount)} บาท`;
+        : award.final
+          ? `เย้! พี่${first} ได้${award.tier.label} ${baht(award.tier.amount)} บาทครับ`
+          : `พี่${first} ผ่านมาแล้ว ${sum.passed} เดือน! ผ่านอีก ${sum.needMore} เดือน ได้${award.tier.label} ${baht(award.tier.amount)} บาท`;
 
   const m = d.months[month];
   const ms = monthState(m);
 
   return (
     <Drawer
-      eyebrow="รางวัล พจส. · สิ่งที่คนขับเห็นในแอป"
+      className={`${s.aw} ${s.panel}`}
+      eyebrow="รายละเอียดรางวัล พจส."
       title={d.name}
       sub={
         <span className="flex flex-wrap items-center gap-x-2">
@@ -53,21 +57,22 @@ export function DriverDrawer({
           </Link>
         </span>
       }
-      badge={<StandingChip standing={s} />}
+      badge={<span className="text-13"><StandingName standing={award} /></span>}
       onClose={onClose}
     >
-      <div className="flex items-center gap-3 pb-4">
+      <div className="flex items-center gap-3 pb-4" style={avatarTint(d.code)}>
         <PhotoPreview src={d.photoUrl} name={d.name}>
           <Avatar name={d.name} src={d.photoUrl || null} size="lg" />
         </PhotoPreview>
-        <NongGo mood={s.kind === "tier" ? (s.final ? "cheer" : "happy") : "wink"} size={56} />
-        <p className="rounded-box border border-line bg-soft px-3.5 py-2.5 text-13-5 leading-relaxed text-pretty">{say}</p>
+        <div className={`${tone(standingTone(award))} ${s.say} min-w-0 flex-1 rounded-xl px-3.5 py-2.5 leading-relaxed`}>
+          <p className="text-12">ข้อความที่คนขับเห็นในแอป</p>
+          <p className="text-13-5 text-pretty">{say}</p>
+        </div>
       </div>
 
       <DrawerSection title={`เส้นทาง ${MONTHS.length} เดือน · ผ่าน ${sum.passed}`}>
         <div role="radiogroup" aria-label="เลือกเดือน" className="grid grid-cols-5 gap-1.5 sm:grid-cols-10">
-          {d.months.map((mm, i) => {
-            const st = monthState(mm);
+          {d.months.map((_, i) => {
             const on = i === month;
             return (
               <button
@@ -75,14 +80,14 @@ export function DriverDrawer({
                 type="button"
                 role="radio"
                 aria-checked={on}
-                aria-label={`${MONTHS[i].full} · ${MARK_LABEL[st]}`}
+                aria-label={`${MONTHS[i].full} ${monthText(d, i)}`}
                 onClick={() => setMonth(i)}
-                className={`flex flex-col items-center gap-1 rounded-field py-1.5 transition-colors ${
-                  on ? "bg-primary/10 ring-1 ring-primary/40" : "hover:bg-base-200"
+                className={`${s.press} flex min-h-11 flex-col items-center gap-0.5 rounded-lg border py-1.5 ${
+                  on ? "border-primary bg-primary/10" : "border-transparent"
                 }`}
               >
-                <MarkDot mark={st} />
-                <span className={`text-11 ${on ? "font-semibold text-primary" : "text-mut"}`}>{MONTHS[i].short}</span>
+                <MonthCell d={d} month={i} />
+                <span className={`text-12 ${on ? "font-semibold text-primary" : "text-mut"}`}>{MONTHS[i].short}</span>
               </button>
             );
           })}
@@ -90,23 +95,19 @@ export function DriverDrawer({
       </DrawerSection>
 
       <DrawerSection title={`ผล ${MONTHS[month].full} ${ms === "none" ? "" : `· ${MARK_LABEL[ms]}`}`}>
+        {m && month > published ? <p className={`${s.tag} self-start px-2 py-0.5 text-12`}>ผลร่าง ยังไม่เผยแพร่ไปแอป</p> : null}
         {m ? (
-          <ul className="flex flex-col gap-1.5">
+          <ul key={month} className={`${s.swap} divide-y divide-line`}>
             {KPIS.map((k, i) => {
               const x = m.k[i];
               return (
-                <li
-                  key={k.no}
-                  className={`flex items-start gap-2.5 rounded-field border px-3 py-2 ${
-                    x === "fail" ? "border-st-wait-line bg-st-wait/40" : x === "pending" ? "border-dashed border-line-strong" : "border-line"
-                  }`}
-                >
-                  <MarkDot mark={x} />
+                <li key={k.no} className="flex items-start gap-2.5 py-2">
+                  <KpiCell mark={x} />
                   <span className="flex min-w-0 flex-1 flex-col leading-snug">
                     <span className="text-13 font-medium">
                       {k.no}. {k.title}
                     </span>
-                    <span className={`text-12 ${x === "fail" ? "text-sla" : "text-mut"}`}>
+                    <span className={`text-12 ${x === "fail" ? s.fail : x === "pending" ? s.wait : "text-mut"}`}>
                       {x === "fail" ? (m.notes?.[i] ?? "ไม่ผ่าน") : x === "pending" ? `รอข้อมูลจาก ${k.source[d.site]}` : k.detail}
                     </span>
                   </span>
@@ -116,11 +117,8 @@ export function DriverDrawer({
           </ul>
         ) : (
           <p className="text-13 text-mut">
-            {d.resigned && month >= d.resigned.month
-              ? `ลาออกแล้ว (${d.resigned.label})`
-              : d.isNew
-                ? `ยังไม่เริ่มงาน (${d.startLabel ?? "พจส.ใหม่"})`
-                : "ยังไม่มีผลเดือนนี้"}
+            {noResultText(d, month)}
+            {d.startLabel ? ` · ${d.startLabel}` : ""}
           </p>
         )}
       </DrawerSection>
@@ -153,7 +151,7 @@ function Fact({ label, bad, children }: { label: string; bad?: boolean; children
   return (
     <>
       <dt className="text-mut">{label}</dt>
-      <dd className={bad ? "font-semibold text-sla" : ""}>{children}</dd>
+      <dd className={bad ? `font-semibold ${s.fail}` : ""}>{children}</dd>
     </>
   );
 }

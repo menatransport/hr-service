@@ -17,6 +17,7 @@ export function Drawer({
   badge,
   onClose,
   footer,
+  className = "",
   children,
 }: {
   eyebrow: string;
@@ -25,6 +26,8 @@ export function Drawer({
   badge?: React.ReactNode;
   onClose: () => void;
   footer?: React.ReactNode;
+  /** คลาสเพิ่มบนตัวแผง — แผง portal ไป body จึงไม่รับโทเคนสีของหน้าแม่ */
+  className?: string;
   children: React.ReactNode;
 }) {
   /** กดลงบนฉากหลังจริงไหม — คลิกที่เริ่มในแผง/ดรอปดาวน์แล้วไปปล่อยข้างนอกต้องไม่ปิดแผง */
@@ -37,6 +40,29 @@ export function Drawer({
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [onClose]);
+
+  /* โฟกัสเข้าแผงตอนเปิด · คืนปุ่มเดิมตอนปิด · Tab วนอยู่ในแผง */
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    if (!panel.current?.contains(opener)) panel.current?.focus({ preventScroll: true });
+    return () => opener?.focus?.({ preventScroll: true });
+  }, []);
+  function trapTab(e: React.KeyboardEvent<HTMLElement>) {
+    const box = e.currentTarget;
+    // event ของดรอปดาวน์ที่ portal ออกไปไหลมาถึงนี่ด้วย — ไม่ใช่ของแผง
+    if (e.key !== "Tab" || !box.contains(e.target as Node)) return;
+    const items = [...box.querySelectorAll<HTMLElement>("a[href],button,input,select,textarea,[tabindex]")].filter(
+      (x) => x.tabIndex >= 0 && !x.matches(":disabled") && x.getClientRects().length,
+    );
+    const first = items[0];
+    const last = items.at(-1);
+    const at = document.activeElement;
+    if (e.shiftKey ? at === first || at === box : at === last) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
+  }
 
   /* portal ไป `body` — หน้าแม่ห่อด้วย `animate-rise` (transform ค้าง) ทำให้ `fixed` ไปยึดคอลัมน์เนื้อหา
      แผงจึงสูงเท่าทั้งหน้า ปุ่มบันทึกตกไปท้ายหน้า และฉากหลังไม่คลุมจอ (ดู `modal-shell.tsx`) */
@@ -54,9 +80,13 @@ export function Drawer({
         className="fixed inset-0 z-50 animate-fade-in bg-ink/30"
       />
       <aside
+        ref={panel}
+        tabIndex={-1}
+        onKeyDown={trapTab}
         role="dialog"
+        aria-modal
         aria-label={title}
-        className="elev-pop fixed top-0 right-0 bottom-0 z-50 flex w-[min(560px,100vw)] animate-fade-in flex-col bg-base-100 text-ink"
+        className={`elev-pop fixed top-0 right-0 bottom-0 z-50 flex w-[min(560px,100vw)] animate-fade-in flex-col bg-base-100 text-ink outline-none ${className}`}
       >
         <header className="flex items-start gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0 flex-1">

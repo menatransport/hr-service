@@ -1,0 +1,122 @@
+/* หน้ารางวัล พจส. — โทน teal ของระบบ + พาสเทลตามความหมาย (Bew 23 ธ.ค. 2569)
+   ทับโทเคนกลางเฉพาะใต้ `.aw` ให้ Select · SegmentedControl · Pager · Drawer เปลี่ยนสีตามโดยไม่ต้องแก้ของกลาง */
+.aw {
+  --color-base-100: #ffffff;
+  --color-base-200: #eef3f1;
+  --color-base-300: #dce3df;
+  --color-base-content: #15201d;
+  --color-ink: #15201d;
+  --color-mut: #52625c;
+  --color-line: #d4ded9;
+  --color-line-strong: #b6c4be;
+  --color-soft: #e0efec;
+  --color-primary: #0f766e;
+  --color-primary-content: #ffffff;
+  --aw-hover: #eef7f5;
+  --aw-box: #0f7f76;
+  --aw-pass: #0b6b4f;
+  --aw-fail: #b3261e;
+  --aw-wait: #7a4a00;
+  --aw-wait-bg: #ffefc7;
+  color: var(--color-ink);
+}
+.aw :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.aw input:focus-visible { outline: none; }
+
+.pass { color: var(--aw-pass); }
+.fail { color: var(--aw-fail); }
+.wait { color: var(--aw-wait); }
+.tag { border-radius: 4px; background: var(--aw-wait-bg); color: var(--aw-wait); }
+
+/* โทนตามความหมาย — พื้นอ่อน · ตัวหนังสือเข้ม (ผ่าน AA) · สีทึบของแถบ/จุด */
+.pass_ { --t-bg: #def6ea; --t-ink: #0b6b4f; --t-solid: #22b07d; }
+.fail_ { --t-bg: #ffe3df; --t-ink: #b3261e; --t-solid: #f2695c; }
+.pending_, .open_ { --t-bg: #ffefc7; --t-ink: #7a4a00; --t-solid: #f0ab2e; }
+.gold_ { --t-bg: #fff4cc; --t-ink: #735000; --t-solid: #eab308; }
+.silver_ { --t-bg: #e9eef6; --t-ink: #43536b; --t-solid: #8fa1ba; }
+.bronze_ { --t-bg: #ffe8d9; --t-ink: #8a3f12; --t-solid: #dd8450; }
+.rising_ { --t-bg: #dcf1fd; --t-ink: #07598a; --t-solid: #38a9e4; }
+.out_ { --t-bg: #ffe5ec; --t-ink: #a81c4b; --t-solid: #ee6f94; }
+.none_ { --t-bg: #f0f1f4; --t-ink: #525c6c; --t-solid: #c5cbd5; }
+.pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 1px 10px; background: var(--t-bg); color: var(--t-ink); font-weight: 600; white-space: nowrap; }
+.say { background: var(--t-bg); color: var(--t-ink); }
+.solid { background: var(--t-solid); }
+
+/* เครื่องหมายผล */
+.mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; vertical-align: middle; }
+.markPass { background: #17976a; color: #fff; }
+.markFail { background: #e5483d; color: #fff; }
+.markWait { background: #f5b83d; color: #4a2d00; }
+.markNone { color: var(--color-mut); }
+
+/* พื้นของหัวหน้าและแถบสรุป — มิ้นต์ไล่จากเข้มไปอ่อน */
+.head { background: #d9ece8; }
+.summary { background: #f1f8f6; }
+
+/* แถบตัวกรอง — เทาดำ ให้แยกจากตัวเลขสรุปและตารางชัด · ช่องกรอกยังพื้นขาว (เมนูของ Select อยู่ข้างใน จึงไม่ทับโทเคนที่นี่) */
+.bar { background: #262b36; }
+.barText { color: #c3cad6; }
+.bar > :focus-visible { outline-color: #fff; }
+.barStrong { color: #fff; }
+.barLink { color: #fff; }
+.barLink:focus-visible { outline-color: #fff; }
+
+/* ตาราง */
+.table { width: 100%; min-width: 1430px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.table thead { position: sticky; top: 0; z-index: 20; }
+/* หัวตาราง — สีทึบต่อกลุ่ม ตัวหนังสือขาว (ผ่าน AA) */
+.table thead th { background: #134e4a; border-bottom: 1px solid transparent; font-weight: 600; color: #fff; padding: 0; }
+.table thead tr:first-child th { height: 32px; border-bottom-color: rgb(255 255 255 / 0.28); }
+.table thead tr:first-child th[rowspan] { border-bottom-color: transparent; }
+.table thead :focus-visible { outline-color: #fff; }
+.table thead .monthHead { background: #134e4a; }
+.table thead .yearHead { background: #3f544e; }
+.table thead .bandHead { background: var(--aw-box); }
+.table tbody > tr > * { height: 56px; padding: 0 4px; border-bottom: 1px solid var(--color-line); background: var(--color-base-100); }
+.table .name { position: sticky; left: 0; z-index: 10; padding-left: var(--sheet-px); padding-right: 8px; border-right: 1px solid var(--color-line-strong); }
+.table .group { border-left: 1px solid var(--color-line-strong); }
+.table .draft { border-left: 1px dashed var(--color-line-strong); }
+/* เดือนที่เลือก + รายข้อของเดือนนั้น — หัว teal สดตัวขาว ช่องพื้นขาว กรอบ teal (Bew 23 ธ.ค.) */
+.table .boxL { border-left: 3px solid var(--aw-box); }
+.table .boxR { border-right: 3px solid var(--aw-box); }
+.table thead .boxT { border-top: 3px solid var(--aw-box); }
+.table tbody > tr:last-child > :is(.boxL, .boxR, .boxMid) { border-bottom: 3px solid var(--aw-box); }
+/* กรอบสองอันชนกัน (เลือกเดือนล่าสุด) หรือชนเส้นกลุ่ม “ทั้งปี” — เหลือเส้นเดียว */
+.table .boxR:has(+ .boxL) { border-right: 0; }
+.table .boxR + .group { border-left: 0; }
+.boxed { box-shadow: inset 0 0 0 1.5px var(--aw-box); }
+.table tbody .flush { padding: 0; }
+.row { cursor: pointer; scroll-margin-top: 90px; }
+.rowOn > * { box-shadow: inset 0 2px var(--color-primary), inset 0 -1px var(--color-primary); }
+.table button:focus-visible { outline-offset: -2px; }
+
+/* ตัวเลขสรุป — เส้นใต้บอกตัวที่เลือก */
+.figure { position: relative; border-radius: 12px; background: var(--t-bg); color: var(--t-ink); text-align: left; }
+.figure::after { content: ""; position: absolute; right: 12px; bottom: 4px; left: 12px; height: 3px; border-radius: 2px; background: var(--t-ink); transform: scaleX(0); transform-origin: left; }
+.figure[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--t-ink); }
+.figure[aria-pressed="true"]::after { transform: scaleX(1); }
+
+/* ลูกเล่น — โหมดเครื่องมือ: ชี้ · กด · สลับสถานะ */
+.press { transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+@media (hover: hover) {
+  .press:hover { background-color: var(--aw-hover); }
+  .table thead .monthHead .press:hover { background-color: #1b625d; }
+  .table thead .bandHead .press:hover { background-color: #0b6b63; }
+  .figure.press:hover { background-color: color-mix(in oklab, var(--t-bg) 92%, var(--t-ink)); }
+  .table tbody > tr > * { transition: background-color 90ms linear; }
+  .table tbody > tr:hover > * { background: var(--aw-hover); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .press { transition: background-color 120ms ease-out, border-color 120ms ease-out, transform 100ms ease-out; }
+  .press:active { transform: scale(0.97); }
+  .figure::after { transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .swap { animation: swap 180ms ease-out; }
+  .chip { animation: chip 150ms ease-out; }
+  .aw.panel { animation: panel 200ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aw.panel { animation: none; }
+}
+@keyframes swap { from { opacity: 0.4; } }
+@keyframes chip { from { opacity: 0; transform: translateY(4px); } }
+@keyframes panel { from { opacity: 0; transform: translateX(16px); } }

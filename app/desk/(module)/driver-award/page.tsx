@@ -13,11 +13,11 @@ export const dynamic = "force-dynamic";
 
 /**
  * รางวัล พจส. (`/desk/driver-award`) — หลังบ้านของ “เส้นทางสู่ฝัน” ในแอป MENA GO
- * ผลรายเดือน (KPI 7 ข้อ) · สรุปทั้งปี (ระดับเหรียญ + เงินรางวัล) · เกณฑ์ KPI
+ * หน้าเดียวจบ: ตาราง 10 เดือน + รายข้อของเดือนล่าสุด + ผลทั้งปี · เกณฑ์ KPI กับรายละเอียดคนอยู่ในแผงขวา
  *
  * **รายชื่อจริง** จากทะเบียนประวัติ = ปฏิบัติงานอยู่ + รับรถแล้ว (`getAwardRoster()` · Bew 21 ธ.ค. 2569)
  * · **ผล KPI ยังเป็นตัวอย่าง** — ยังไม่ต่อ ATMS / MENA NEXT / API ของแต่ละฝ่าย เมนูจึงเป็น `defaultOff` เปิดเฉพาะแผนก Process Excellence
- * · แบบหน้าจอ: Claude Design “รางวัล พจส. — Driver Award Journey” (BackofficeMonth / BackofficeYear)
+ * · แบบหน้าจอ: Rain 23 ธ.ค. 2569 — ชุดสีของหน้าเองใน `award.module.css`
  */
 export default async function DriverAwardPage() {
   let data: PageData<"driver-award">;
