@@ -1,3 +1,6 @@
+import { ObjectId } from "mongodb";
+
+import { hrCol } from "@/lib/db";
 import { getApplication } from "@/app/recruitment/_lib/applications";
 import { readApplicantFacts } from "@/app/recruitment/_lib/hr-documents";
 import { findIssuedDriver } from "@/app/recruitment/_lib/drivers/master";
@@ -10,8 +13,10 @@ import {
   resignFromOnboarding,
   toIsoDate,
   todayInBangkok,
+  updateDriverPlacement,
 } from "@/app/recruitment/_lib/drivers/registry";
 import { outcomeGroup, outcomeLabel, val, type Onboarding } from "./onboarding";
+import { placementOf } from "./placement";
 import { customerLabel, positionLabel, type Requisition } from "./types";
 
 /**
@@ -95,6 +100,7 @@ export async function syncRegistryFromRequisition(
       : null);
   if (!issued) return;
   if (issued.inRegistry) {
+    await followMovedRequisition(r, by);
     if (application) await moveDocuments(application.id, by);
     return;
   }
@@ -137,6 +143,32 @@ export async function syncRegistryFromRequisition(
     by,
   );
   if (application) await moveDocuments(application.id, by);
+}
+
+/**
+ * คนที่อยู่ในทะเบียนแล้วถูกย้ายมา JR ใบนี้ → ลูกค้า/แพล้นท์/ตำแหน่งในทะเบียนตามมาด้วย (25 ธ.ค. 2569)
+ *
+ * `registry.requisitionId` = ใบที่ทะเบียนตามอยู่ · ใบนั้นยังผูกคนกับรหัสนี้อยู่ = ไม่ใช่การย้าย
+ * (ปลดการผูกไม่ล้างรหัสของใบเดิม — คนใหม่ที่มารับใบนั้นต้องไม่ดึงทะเบียนของคนเก่ากลับไป)
+ */
+async function followMovedRequisition(r: Requisition, by: string): Promise<void> {
+  if (!r.match) return;
+  const drivercode = r.drivercode.trim();
+  const driver = await (await hrCol<{ drivercode: string; registry?: { requisitionId?: unknown } }>("drivers")).findOne(
+    { drivercode },
+    { projection: { "registry.requisitionId": 1 } },
+  );
+  const previousId = driver?.registry?.requisitionId;
+  if (typeof previousId !== "string" || previousId === r.id || !ObjectId.isValid(previousId)) return;
+
+  const previous = await (await hrCol<Requisition>("requisitions")).findOne(
+    { _id: new ObjectId(previousId) },
+    { projection: { customer: 1, customerOther: 1, plant: 1, position: 1, positionOther: 1, drivercode: 1, match: 1, status: 1 } },
+  );
+  if (!previous) return;
+  if (previous.match && previous.status !== "cancelled" && previous.drivercode === drivercode) return;
+
+  await updateDriverPlacement(drivercode, placementOf(previous), placementOf(r), { id: r.id, code: r.code }, by);
 }
 
 /**

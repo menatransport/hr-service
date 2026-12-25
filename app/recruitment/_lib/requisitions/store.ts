@@ -29,6 +29,8 @@ import {
   type RequisitionStatus,
 } from "./types";
 import type { Onboarding } from "./onboarding";
+import { updateDriverPlacement } from "@/app/recruitment/_lib/drivers/registry";
+import { placementOf } from "./placement";
 import { isIssuedDriverCode, syncRegistryFromRequisition } from "./registry-sync";
 import { loadBranchCustomers } from "./options";
 
@@ -723,7 +725,18 @@ async function updateDetails(
     await attachMatchStatus([row]);
     return row;
   }
-  return apply(col, current, set, by, `แก้ไขคำขอ · ${changed.join(" · ")}`);
+  const updated = await apply(col, current, set, by, `แก้ไขคำขอ · ${changed.join(" · ")}`);
+
+  /* คนที่ผูกอยู่เข้าทะเบียนแล้ว → ลูกค้า/แพล้นท์/ตำแหน่งในทะเบียนตามคำขอ · ล้มแล้วไม่ทำให้การแก้คำขอล้ม */
+  if (updated.match && updated.drivercode)
+    await updateDriverPlacement(
+      updated.drivercode,
+      placementOf(toRequisition(current)),
+      placementOf(updated),
+      { id: updated.id, code: updated.code, edited: true },
+      by,
+    ).catch((err) => console.warn("[requisitions] อัปเดตสังกัดในทะเบียนไม่สำเร็จ —", err));
+  return updated;
 }
 
 /* --------------------------------------------------------- ผูก/ปลด ผู้สมัคร */

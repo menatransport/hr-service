@@ -3,6 +3,7 @@ import { ObjectId, type Collection } from "mongodb";
 import { etlCol, hrCol } from "@/lib/db";
 import { copyDriverDocumentFile, deleteDriverDocumentFile } from "./documents";
 import { driverExists, HR_FIELDS, IN_REGISTRY, PROFILE_FIELDS, readDriver, readDrivers, type DriverField } from "./master";
+import { placementChanges, type Placement } from "@/app/recruitment/_lib/requisitions/placement";
 import { mediaKeyOf, mediaUrl } from "@/lib/media";
 import { ageOn } from "@/app/recruitment/_lib/form";
 import { copyMedia, deleteMedia, mediaKeys } from "@/lib/s3";
@@ -1433,6 +1434,45 @@ export async function enrollDriver(input: EnrollInput, actor: string): Promise<b
     { upsert: true },
   );
   return true;
+}
+
+/**
+ * สังกัดในคำขอสรรหาเปลี่ยน (ย้าย JR / แก้คำขอ) → เปลี่ยนในทะเบียนตาม — ช่องไหนเปลี่ยนได้ดู `placementChanges()`
+ *
+ * - เฉพาะคนที่ยังปฏิบัติงาน และทะเบียนตามคำขอใบนี้ (`from`) อยู่ หรือไม่เคยผูกใบไหน (นำเข้าจาก Excel)
+ * - ลง `profileEdits` แต่ **ไม่ลง `editedFields`** — ไม่ใช่ค่าที่ฝ่ายบุคคลแก้เอง ย้ายครั้งหน้ายังตามต่อได้
+ */
+export async function updateDriverPlacement(
+  drivercode: string,
+  before: Placement,
+  after: Placement,
+  requisition: { id: string; code: string; edited?: true },
+  actor: string,
+): Promise<void> {
+  const drivers = await hrCol<MasterDriverDoc>("drivers");
+  const filter = { ...IN_REGISTRY, drivercode, active: true, statusOverride: { $ne: "resigned" } };
+  const doc = (await drivers.findOne(filter as Record<string, unknown>, {
+    projection: { customer: 1, plant: 1, position: 1, editedFields: 1, "registry.requisitionId": 1 },
+  })) as Record<string, unknown> | null;
+  if (!doc) return;
+
+  const followed = str((doc.registry as Record<string, unknown> | undefined)?.requisitionId);
+  if (requisition.edited && followed && followed !== requisition.id) return;
+
+  const changes = placementChanges(doc, before, after);
+  const $set: Record<string, unknown> = Object.fromEntries(Object.entries(changes).map(([k, c]) => [k, c.to]));
+  if (!requisition.edited)
+    Object.assign($set, { "registry.requisitionId": requisition.id, "registry.requisitionCode": requisition.code });
+  if (!Object.keys($set).length) return;
+
+  await drivers.updateOne(filter as Record<string, unknown>, {
+    $set,
+    ...(Object.keys(changes).length && {
+      $push: {
+        profileEdits: { $each: [{ at: new Date(), by: actor, note: `ตามคำขอ ${requisition.code}`, changes }], $slice: -100 },
+      },
+    }),
+  } as Record<string, unknown>);
 }
 
 /** ช่องของฟอร์ม “เพิ่มพนักงาน” — กติกาค่าเดียวกับ `DRIVER_EDIT_FIELDS` · ช่องที่เหลือเติมทีหลังบนหน้าประวัติ */
